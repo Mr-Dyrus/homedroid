@@ -147,9 +147,19 @@ class Supervisor internal constructor(
         stubborn.forEach { it.awaitExit(killDeadline) }
     }
 
+    private data class ConsoleInput(val queue: java.util.concurrent.ArrayBlockingQueue<String>, val attempt: Long?)
+
     inner class Daemon(val spec: Spec) {
         @Volatile var state = State.STARTING; private set
         @Volatile var restarts = 0; private set
+        private val readinessTracker = spec.readiness?.let { ReadinessCore.Tracker(it) }
+        /** In-memory only; persisted log tails are never replayed into readiness. */
+        val readiness: ReadinessCore.Snapshot? get() {
+            val snapshot = readinessTracker?.snapshot ?: return null
+            return if (snapshot.status == ReadinessCore.Status.READY &&
+                (stopping || restartRequested || process?.isAlive != true)) snapshot.copy(status = ReadinessCore.Status.INACTIVE)
+            else snapshot
+        }
         /** Starts with the end of the output file, so a restart (or an app update) keeps what came before. */
         val log = LogRing(200).apply { if (persistLogs()) seed(File(logsDir, "${spec.name}.log")) }
 
@@ -166,25 +176,30 @@ class Supervisor internal constructor(
 
         fun signalStop() {
             stopping = true
+            readinessTracker?.stopping()
             // Minecraft saves worlds on its console stop command. Do not interrupt that save.
             if (spec.stopCommand != null && sendCommand(spec.stopCommand, duringStop = true)) return
             if (!killGroup(force = false)) process?.destroy()
             thread?.interrupt()
         }
 
-        @Volatile private var inputQueue: java.util.concurrent.ArrayBlockingQueue<String>? = null
+        @Volatile private var inputQueue: ConsoleInput? = null
         /** Never block an HTTP worker on a child's stdin. Bounded queue, owned by this process attempt. */
         fun sendCommand(line: String, duringStop: Boolean = false): Boolean {
             if (!spec.interactive || (stopping && !duringStop) || line.isBlank() || line.length > 2048 || line.any { it.isISOControl() }) return false
             if (process?.isAlive != true) return false
-            val queue = inputQueue ?: return false
+            val input = inputQueue ?: return false
+            val queue = input.queue
             if (duringStop) queue.clear() // World-saving stop takes priority over queued user commands.
-            return queue.offer(line)
+            val accepted = queue.offer(line)
+            if (accepted && line == spec.stopCommand && input.attempt != null) readinessTracker?.stopping(input.attempt)
+            return accepted
         }
 
         /** Stops the daemon's processes; the loop starts it again straight away. */
         fun restart() {
             restartRequested = true
+            readinessTracker?.stopping()
             log.add("! restart requested")
             if (!killGroup(force = false)) process?.destroy()
         }
@@ -278,12 +293,19 @@ class Supervisor internal constructor(
         }
 
         private fun runOnce(): Int {
+            val attempt = readinessTracker?.begin()
+            if (stopping) readinessTracker?.stopping()
+            try { return runAttempt(attempt) }
+            finally { if (attempt != null) readinessTracker?.end(attempt) }
+        }
+
+        private fun runAttempt(attempt: Long?): Int {
             val pb = ProcessBuilder(commandPrefix() + spec.command).directory(spec.workdir ?: defaultWorkdir).redirectErrorStream(true)
             pb.environment().putAll(baseEnv())
             pb.environment().putAll(spec.env)
             val p = pb.start()
             val queue = if (spec.interactive) java.util.concurrent.ArrayBlockingQueue<String>(32) else null
-            inputQueue = queue
+            inputQueue = queue?.let { ConsoleInput(it, attempt) }
             process = p
             val writer = queue?.let { q ->
                 Thread({
@@ -310,6 +332,7 @@ class Supervisor internal constructor(
                 val out = openLog(File(logsDir, "${spec.name}.log"))
                 try {
                     p.inputStream.bufferedReader().forEachLine { line ->
+                        if (attempt != null) readinessTracker?.line(attempt, line)
                         log.add(line)
                         out.append(line)
                     }

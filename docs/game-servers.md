@@ -46,6 +46,10 @@ upstream implementation. Do not silently change Homedroid's license.
   Conflicting settings/file/lifecycle mutations remain blocked while a game operation is pending.
   `pending` independently disables these UI actions; `canEdit` describes instance ownership.
   Process running is not game-ready.
+- Opt-in, attempt-scoped readiness observations for the uploaded Paper/Vanilla instances: new output
+  can report startup, readiness and shutdown independently of Supervisor's process state. Old log
+  tails are never parsed for readiness. Crashes, replacements and stops invalidate ready state.
+  Unrecognized output remains unconfirmed, not ready and not an invented startup failure.
 - Dashboard copy uses the existing EN/PT-BR/AR/RU/DE catalogue; native shortcut strings are in
   all ten Android catalogues. No unrelated visual redesign.
 
@@ -61,8 +65,10 @@ upstream implementation. Do not silently change Homedroid's license.
 4. Upload a trusted runnable Paper or Vanilla server `.jar`. It is executable code, not a
    harmless data file. A runnable manifest does not establish authenticity or compatibility.
 5. Start the instance, inspect its console, then join its LAN IPv4 address and chosen port with
-   a matching Minecraft Java Edition client. `running` means the process is alive, **not** that
-   the server finished loading. Console output remains the readiness/error authority for now.
+   a matching Minecraft Java Edition client. Process `running` alone does not establish readiness.
+   The badge shows **Ready (server-reported)** only after a recognized current-attempt completion
+   line. **Running — readiness unconfirmed** is the fallback for unsupported output; inspect the
+   console. Server-reported readiness is not proof of network access, successful joins or plugin health.
 6. Stop before changing settings or replacing its jar. Back up worlds separately before changing
    Minecraft versions; no automatic backups or downgrade safety exists in this milestone.
 
@@ -87,7 +93,7 @@ the existing cluster proxy. Mutations retain the dashboard's same-origin/CSRF de
 
 | Method/path | Behavior |
 | --- | --- |
-| `GET /` | Local instance metadata, process states, requested intent, `canEdit`, LAN address, pending operation and job status; no provider I/O |
+| `GET /` | Local instance metadata, process states, `readiness`, requested intent, `canEdit`, LAN address, pending operation and job status; no provider I/O |
 | `POST /` | Create a stopped, unprovisioned instance |
 | `PUT /<id>` | Patch stopped instance settings; reject unknown keys, invalid types and duplicate/reserved ports |
 | `DELETE /<id>?confirm=<id>` | Remove stopped instance's registration, retain data |
@@ -100,6 +106,36 @@ the existing cluster proxy. Mutations retain the dashboard's same-origin/CSRF de
 Creation settings: `name`, `software` (`paper`/`vanilla`), `port`, `memoryMb`, `java`,
 `acceptEula`, `autoStart`, `restartOnCrash`. IDs are assigned by the server. No arbitrary shell
 command, host path, external download URL or JVM argument input is accepted here.
+
+### Readiness contract (Section 2)
+
+`readiness` is an additive, in-memory observation, not a replacement for process `state`, `requested`,
+`pending` or `canEdit`. Values: `inactive`, `unconfirmed`, `starting`, `ready`, `stopping`.
+No readiness value permits file changes while a process/supervision attempt still owns its files.
+
+- Each process launch gets a private monotonically increasing token within its daemon; a new
+  daemon has a new tracker. Late output, completion and console-stop observations carry that token.
+- Only newly read output is observed. On-disk/in-memory historical console lines remain viewable
+  but never seed the tracker. Failed launches and completed attempts become inactive before backoff.
+- Supported prefixes are modern Vanilla `[HH:mm:ss] [Server thread/INFO]: ` and Paper
+  `[HH:mm:ss INFO]: `. The entire message must match a known startup/version, stopping or
+  `Done (<numeric seconds>s)! For help, type "help"` format (optional `or "?"` suffix).
+- Parser input is limited to 2048 characters per line. Bounded ANSI SGR color codes are stripped;
+  other control characters, chat/plugin prefixes, wrong levels/threads and malformed lines do not
+  establish readiness. Unknown, legacy, translated, modded or changed upstream formats may stay
+  unconfirmed. No timeout or network probe guesses ready or declares a startup failure.
+- Stop requests and accepted console `stop` commands invalidate readiness immediately; a late
+  completion message cannot undo stopping. Ending an attempt clears readiness even on exceptions.
+- Observation is not a trust boundary: executable jars/plugins can emit misleading logs. The badge
+  deliberately says **server-reported**, not externally verified or safe. No RCON authentication,
+  player join or network reachability checks are performed by this section.
+- Existing Supervisor restart policy, command queue bounds, process-group cleanup and Section 1's
+  editability rules remain authoritative. Only a stable opt-in mode is added to `Spec`; live
+  readiness and attempt tokens never participate in spec equality or trigger reconciles.
+
+Reference review: pinned Lodestone `implementations/minecraft/line_parser.rs` and `server.rs`
+readiness/stop ordering. Homedroid uses an independently implemented, deliberately narrower
+anchored parser; no upstream parser code, assets or dependencies are copied.
 
 ## Parity checklist and implementation order
 
@@ -115,7 +151,7 @@ physical Android Minecraft execution. Everything else remains explicit backlog.
 | Fabric / Forge / NeoForge | Provider/installer work pending; do not expose nonfunctional choices |
 | Modrinth mods (`handlers/instance_mods.rs`, `modrinth.rs`) | Search, dependency handling, install/upload/enable/disable/remove and client-mark controls pending |
 | Modpacks (`handlers/modpack.rs`, `modpack_update.rs`) | Inspect/create/import, update plans/conflicts/checks/history pending |
-| Console/events (`handlers/events.rs`, `monitor.rs`) | Bounded polled logs/commands implemented; event-stream replay, readiness parsing and richer console controls pending |
+| Console/events (`handlers/events.rs`, `monitor.rs`) | Bounded polled logs/commands and attempt-scoped modern Paper/Vanilla readiness observations implemented; event-stream replay and richer console controls pending |
 | Performance / players (`handlers/monitor.rs`, `instance_players.rs`) | CPU/RAM sampling, player parsing/lists/counts and dedicated controls pending |
 | Configuration (`instance_config.rs`, `configurable.rs`) | Basic stopped instance settings implemented; server.properties/editor and version-aware advanced settings pending |
 | Files (`handlers/instance_fs.rs`, `global_fs.rs`) | Only instance jar upload implemented; scoped browser/edit/upload/download/archive operations pending |
@@ -151,12 +187,15 @@ node --test tests/*.test.cjs
   process identity, nonblocking full console queue and no-restart policy. Section 1 additionally checks
   non-restarting failed exits, crash backoff locks, and terminal edit/reconcile without resurrecting
   the game or changing sibling Minecraft/unrelated service identities.
-- `tests/game-servers.test.cjs`: renderer/action/form contracts, escaping and integration guards.
+- `ReadinessCoreTest`: known/unsupported/colored/malformed log formats, chat/plugin false positives,
+  attempt-token isolation, stale stop/end/output rejection and stop-over-ready ordering.
+- `tests/game-servers.test.cjs`: renderer/action/form contracts, escaping, readiness fallback/precedence,
+  edit-lock independence, simulated attempt reset and integration guards.
 - `tests/dashboard-mock.test.cjs`: independent instances, provision/start/stop/console/edit/remove,
   invalid input and authentication. Mock hosting never runs Minecraft or downloaded code.
 - Optional browser flow: `tests/dashboard-mock/game-servers-check.cjs` (Playwright/Chromium), on a
   **fresh** mock. Exercises two instances, runtime/jar flow, console-triggered clean exit unlocking
-  settings/jar without an extra Stop, edit/remove and PT-BR at desktop/mobile sizes. Mock jar recognition is deliberately not the real ZIP validator.
+  settings/jar without an extra Stop, server-reported readiness, edit/remove and PT-BR at desktop/mobile sizes. Mock jar recognition is deliberately not the real ZIP validator.
 
 Before marking this milestone device-verified: test on ARM64 Android with real Paper and Vanilla
 jars, two simultaneous instances, client join, chunk/world saves across stop/restart, app restart,
@@ -168,6 +207,8 @@ these initial device checks.
 
 ### Section 1 checkpoint — 2026-12-27
 
+Pushed to the working branch as `fdcd048`; no merge into `main` or release.
+
 - Full Node suite: **596 passed**, no failures/skips.
 - Focused JVM suite: **57 passed**, including real helper subprocesses (not Minecraft).
 - All-production standalone Kotlin compilation: passed against Android API 36; same generated R
@@ -178,3 +219,22 @@ these initial device checks.
 - No new runtime dependencies, Supervisor restart-model changes or Minecraft data migration.
 - Real Android/proot/Minecraft execution and on-device lifecycle/concurrency remain unverified.
   Launcher-derived functions are desired integrated-app backlog, not implemented by Section 1.
+
+### Section 2 checkpoint — 2026-12-27
+
+Completed source checkpoint; pushed separately after Section 1 under the user’s ongoing checkpoint authorization.
+
+- Full Node suite: **599 passed**, no failures/skips.
+- Focused JVM suite: **69 passed** (GameServersCoreTest, ReadinessCoreTest, SupervisorCoreTest,
+  SupervisorTest). Real helper subprocesses cover persisted-log isolation, current-attempt ready,
+  late ready after stop, crash/backoff/restart reset, daemon replacement, unknown output, launch
+  failure, and unchanged Minecraft/unrelated sibling identities. They do not run Minecraft.
+- All-production standalone Kotlin compilation passed with the same API36/generated-R/local-only
+  DeployOps workaround as Section 1. Not a Gradle/resource/lint/APK validation.
+- Updated feature browser flow passed at 1440/390/360 plus PT-BR on a fresh simulated API;
+  current-attempt ready is displayed while files/settings remain locked. Mobile screenshot reviewed.
+- General browser smoke: **94 checks**, no issues. New labels are in EN/PT-BR/AR/RU/DE catalogues.
+- No new production dependencies, periodic work, network probes, database/history or server downloads.
+  Status polling reads cached observations; existing Supervisor restart/backoff behavior is unchanged.
+- Physical Android/proot, real Paper/Vanilla versions/log variants, game joins and plugin health
+  remain unverified. No new CI build or APK was requested or produced by this section.

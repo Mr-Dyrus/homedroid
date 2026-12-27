@@ -177,3 +177,47 @@ test('mock crash backoff remains requested and rejects settings and uploads', ()
   assert.throws(() => call('PUT', [id], { name: 'Unsafe' }), { status: 409 });
   assert.throws(() => call('POST', [id, 'jar'], {}, Buffer.from('PK Main-Class: Test')), { status: 409 });
 });
+
+test('game status distinguishes readiness from process state and fails closed for stale or missing readiness', () => {
+  const { context } = load();
+  const status = (state, readiness) => {
+    context.instance = { state, readiness };
+    return vm.runInContext('gsStatus(instance)', context);
+  };
+  assert.equal(status('starting', 'inactive'), 'Starting');
+  assert.equal(status('running', 'starting'), 'Starting');
+  assert.equal(status('running', 'ready'), 'Ready (server-reported)');
+  assert.equal(status('running', 'stopping'), 'Stopping');
+  assert.equal(status('running', undefined), 'Running — readiness unconfirmed');
+  assert.equal(status('running', 'new-format'), 'Running — readiness unconfirmed');
+  assert.equal(status('backoff', 'ready'), 'Restarting after a crash');
+  assert.equal(status('stopped', 'ready'), 'Stopped');
+  assert.equal(status('unknown-process-state', 'ready'), 'Readiness unconfirmed');
+  assert.match(html, /Server-reported readiness does not verify network access or plugin health\./);
+});
+test('readiness never enables file changes on a live process', () => {
+  const { context } = load();
+  context.data = { instances: [{ id: 'mc-a', name: 'A', state: 'running', readiness: 'ready', requested: true,
+    canEdit: false, software: 'paper', port: 25566, java: 21, memoryMb: 1024, hasJar: true, javaReady: true, acceptEula: true }] };
+  const card = vm.runInContext('gsCards(data)', context);
+  assert.match(card, /Ready \(server-reported\)/);
+  assert.match(card, /data-gs-jar="mc-a"[^>]*disabled/);
+  assert.match(card, /data-act="gsEdit"[^>]*disabled/);
+  assert.match(card, /data-op="start"[^>]*disabled/);
+});
+test('mock readiness belongs to the new attempt, not queued or previous ready callbacks', () => {
+  const { id, instance, call, jobs } = mockGame();
+  call('POST', [id, 'start']); jobs.shift()();
+  assert.equal(call('GET').instances[0].readiness, 'starting');
+  const oldReady = jobs.shift();
+  call('POST', [id, 'restart']); jobs.shift()();
+  oldReady();
+  assert.equal(call('GET').instances[0].readiness, 'starting');
+  jobs.shift()();
+  assert.equal(call('GET').instances[0].readiness, 'ready');
+  assert.equal(instance.state, 'running');
+  call('POST', [id, 'console'], { command: 'stop' });
+  assert.equal(call('GET').instances[0].readiness, 'inactive');
+  instance.state = 'backoff'; instance.readiness = 'ready';
+  assert.equal(call('GET').instances[0].readiness, 'inactive');
+});

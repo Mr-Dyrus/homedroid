@@ -13,6 +13,8 @@ data class Spec(
     val stopCommand: String? = null,
     val stopGraceMs: Long = 0,
     val restartOnExit: Boolean = true,
+    /** Stable opt-in protocol, never a callback or a live readiness value in the spec diff. */
+    val readiness: ReadinessCore.Mode? = null,
 )
 
 /**

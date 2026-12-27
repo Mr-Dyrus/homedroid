@@ -1277,6 +1277,7 @@ html:is([data-skin="oled"], [data-skin^="contrast-"]) { --rim: transparent; }
 #gsList .row, #gsCommandForm { flex-wrap: wrap; }
 #gsList input[type="file"] { min-width: 0; max-width: 100%; width: 100%; }
 #gsList .btn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+#gsList .badge { max-width: 100%; height: auto; min-height: 21px; white-space: normal; overflow-wrap: anywhere; }
 </style>
 </head>
 <body>
@@ -1839,6 +1840,7 @@ html:is([data-skin="oled"], [data-skin^="contrast-"]) { --rim: transparent; }
 
     <section data-view="game-servers" class="hidden">
       <div class="page-head"><div class="grow"><h1>Game servers</h1><div class="sub">Independent Minecraft servers hosted on this phone.</div></div><button id="gsCreate" class="btn primary" data-act="gsCreate">Create Minecraft server</button></div>
+      <div class="hint">Server-reported readiness does not verify network access or plugin health.</div>
       <div class="notice info" style="margin-bottom:16px">First milestone: Paper and Vanilla with uploaded server jars. Automatic downloads, other loaders, backups and Lodestone feature parity are still in development.</div>
       <div id="gsJob"></div><div id="gsPending" class="hint" role="status"></div>
       <div class="grid" id="gsList"></div>
@@ -2049,6 +2051,13 @@ html:is([data-skin="oled"], [data-skin^="contrast-"]) { --rim: transparent; }
 const DASH_LOCALES = ['pt-BR', 'ar', 'ru', 'de'];
 const DASH_ROWS = [
 // ---- rows begin
+  ["Stopped", "Parado", "متوقف", "Остановлен", "Gestoppt"],
+  ["Stopping", "Parando", "جارٍ الإيقاف", "Останавливается", "Wird gestoppt"],
+  ["Restarting after a crash", "Reiniciando após falha", "إعادة التشغيل بعد التعطل", "Перезапуск после сбоя", "Neustart nach Absturz"],
+  ["Ready (server-reported)", "Pronto (informado pelo servidor)", "جاهز (حسب تقرير الخادم)", "Готов (по сообщению сервера)", "Bereit (vom Server gemeldet)"],
+  ["Running — readiness unconfirmed", "Em execução — prontidão não confirmada", "يعمل — الجاهزية غير مؤكدة", "Работает — готовность не подтверждена", "Läuft — Bereitschaft unbestätigt"],
+  ["Readiness unconfirmed", "Prontidão não confirmada", "الجاهزية غير مؤكدة", "Готовность не подтверждена", "Bereitschaft unbestätigt"],
+  ["Server-reported readiness does not verify network access or plugin health.", "A prontidão informada pelo servidor não verifica o acesso à rede nem o funcionamento dos plugins.", "الجاهزية التي يبلغ عنها الخادم لا تتحقق من الوصول إلى الشبكة أو سلامة الإضافات.", "Сообщение сервера о готовности не проверяет доступ по сети или работоспособность плагинов.", "Die vom Server gemeldete Bereitschaft bestätigt weder Netzwerkzugriff noch funktionierende Plugins."],
   ["Game servers", "Servidores de jogos", "خوادم الألعاب", "Игровые серверы", "Spielserver"],
   ["Independent Minecraft servers hosted on this phone.", "Servidores Minecraft independentes hospedados neste celular.", "خوادم Minecraft مستقلة مستضافة على هذا الهاتف.", "Независимые серверы Minecraft на этом телефоне.", "Unabhängige Minecraft-Server auf diesem Handy."],
   ["Create Minecraft server", "Criar servidor Minecraft", "إنشاء خادم Minecraft", "Создать сервер Minecraft", "Minecraft-Server erstellen"],
@@ -11727,12 +11736,20 @@ function gsValues(form) {
   return {name: f.name.value.trim(), software: f.software.value, port: Number(f.port.value), memoryMb: Number(f.memoryMb.value),
     java: Number(f.java.value), acceptEula: f.acceptEula.checked, autoStart: f.autoStart.checked, restartOnCrash: f.restartOnCrash.checked};
 }
+function gsStatus(i) {
+  if (i.state === 'stopped') return t('Stopped');
+  if (i.state === 'backoff') return t('Restarting after a crash');
+  if (i.readiness === 'stopping') return t('Stopping');
+  if (i.state === 'starting' || (i.state === 'running' && i.readiness === 'starting')) return t('Starting');
+  if (i.state === 'running') return t(i.readiness === 'ready' ? 'Ready (server-reported)' : 'Running — readiness unconfirmed');
+  return t('Readiness unconfirmed');
+}
 function gsCards(data) {
   const busy = !!data.pending;
   return data.instances.map(i => {
     const stopped = i.canEdit === true;
     const button = (op, text, disabled = false) => `<button class="btn sm" data-act="gsAction" data-op="${op}" data-id="${esc(i.id)}" ${disabled || busy ? 'disabled' : ''}>${esc(t(text))}</button>`;
-    return `<article class="card pad stack"><div class="row wrap"><h2 class="grow" style="min-width:0;overflow-wrap:anywhere" translate="no">${esc(i.name)}</h2><span class="badge plain">${esc(t(i.state))}</span></div>
+    return `<article class="card pad stack"><div class="row wrap"><h2 class="grow" style="min-width:0;overflow-wrap:anywhere" translate="no">${esc(i.name)}</h2><span class="badge plain" data-process-state="${esc(i.state)}" data-readiness="${esc(i.readiness || 'unconfirmed')}">${esc(gsStatus(i))}</span></div>
       <div class="hint"><span translate="no">Minecraft · ${esc(i.software)} · Java ${i.java} · ${i.memoryMb} MB</span></div>
       <div class="mono" translate="no" style="overflow-wrap:anywhere">${esc(data.address || hostFor())}:${i.port}</div>
       ${!i.acceptEula ? '<div class="hint">Accept the Minecraft EULA in server settings before starting.</div>' : ''}

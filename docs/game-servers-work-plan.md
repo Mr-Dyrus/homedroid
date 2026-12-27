@@ -7,8 +7,8 @@ claims must be checked against source before implementation. The PDF is an input
 not evidence that Homedroid already supports its contents.
 
 Current foundation: commit `c889f44`; implementation status is documented in
-[`game-servers.md`](game-servers.md). Section 1 is implemented and automated-validated;
-later sections remain planned. Launcher-derived features are to live inside Homedroid, not a separate launcher app.
+[`game-servers.md`](game-servers.md). Section 1 is pushed as `fdcd048`; Section 2 is implemented
+and automated-validated; later sections remain planned. Launcher-derived features are to live inside Homedroid, not a separate launcher app.
 
 ## How the work is divided
 
@@ -28,7 +28,7 @@ later sections remain planned. Launcher-derived features are to live inside Home
 
 ## Complete checklist grouping
 
-The batches below are candidate slices. Only Section 1 is a fixed next-work commitment;
+The batches below are candidate slices. Sections 1 and 2 have detailed scope and checkpoints below;
 subsequent slices will receive equally specific completion criteria before implementation.
 The listed batches cover the work areas but are not a promise that every complex bullet can
 be implemented in exactly one session.
@@ -47,7 +47,8 @@ Includes:
 
 Candidate sections:
 1. **Correct terminal instance state and action safety** — detailed below.
-2. Startup/shutdown/ready lifecycle events, scoped to a process attempt, with anchored log parsing.
+2. Startup/shutdown/readiness observations, scoped to a process attempt, with anchored log parsing.
+   Durable lifecycle-event history/replay is a separate later slice.
 3. Bounded/cancellable operation state with per-instance failure reporting.
 4. Android service-session/autostart tests and resource/lifecycle device checks.
 
@@ -419,7 +420,7 @@ Validation: 596 Node tests, 57 focused JVM tests, all-production standalone Kotl
 feature browser flow at 1440/390/360 plus PT-BR, and 94-check general browser smoke passed.
 JVM subprocess tests cover actual clean/failed exits, crash backoff and sibling identities;
 mock/browser tests do not host Minecraft. No Gradle/lint/APK or physical Android verification.
-This is the Section 1 source checkpoint; see Git history for its commit and the tracker for validation details.
+Pushed as `fdcd048` to the working branch; no `main` merge or release. See the tracker for validation details.
 
 ### Timebox guide
 
@@ -436,6 +437,46 @@ rather than claiming completion. Physical Minecraft/Android verification is repo
 **Not in Section 1:** provider downloads, a new setup wizard, loader installs, backups,
 version switching, modpacks, user accounts, Connect or a general UI restyle.
 
+## Section 2 — startup and server-reported readiness
+
+**Authorized after the Section 2 proposal; implemented after pushing Section 1.**
+
+**Area:** A with matching API/UI/mocks/localization. Goal: never confuse an alive Java process
+with Minecraft reporting startup completion.
+
+### Exact scope and acceptance
+
+1. Observe new output for supported modern Paper/Vanilla log formats using bounded, anchored
+   matching in an Android-free core; ignore chat/plugin prefixes, malformed and unknown output.
+2. Scope observations to each process attempt. Prior log tails and late output/end/console-stop
+   events from a previous attempt must not mark or stop a replacement attempt.
+3. Reset readiness on launch failure, exit, backoff, explicit restart and replacement. Stops win
+   over late completion output. Do not alter existing restart policy or infer terminal editability
+   from readiness. Unchanged Minecraft instances and unrelated services keep their identities.
+4. Expose additive readiness separately from process state. Show Starting, Ready (server-reported),
+   Stopping, Restarting after a crash, Stopped, and a running/readiness-unconfirmed fallback.
+5. Localize copy in all five dashboard catalogues; test API mocks, card status precedence, edit
+   locks, subprocess transitions and desktop/mobile browser flow. Unknown logs are not failures.
+
+Ready means a recognized current-attempt startup-completion message, not verified game joins,
+network reachability, plugin health or trustworthy jar behavior. No timeout may guess success.
+Live readiness/token values stay out of `Spec`; only the stable opt-in protocol belongs there.
+Use a bounded, in-memory tracker with no network probes, historical log scanning or new timer.
+
+### Validation checkpoint — 2026-12-27
+
+599 Node tests, 69 focused JVM tests, all-production standalone Kotlin compile, updated feature
+browser flow at 1440/390/360 plus PT-BR, and 94-check general browser smoke passed. Mobile
+screenshot reviewed. Runtime mocks never execute jars; JVM process helpers are not Minecraft.
+No Gradle/lint/APK or physical Android verification. Section 2 is a completed source checkpoint; see Git history for the pushed commit.
+
+**Not included:** durable event history/streaming, broad crash diagnosis, server downloads,
+loaders, backups, automatic repairs, readiness timeouts, connectivity checks, launcher features or
+UI redesign. Unknown historical/modded/localized formats are explicitly unconfirmed.
+
+**Timebox:** target ~30 minutes active work, plus regression/compiler/browser waiting. Split rather
+than weakening attempt isolation if the observation hook requires a wider Supervisor rewrite.
+
 ## Per-section closeout and GitHub workflow
 
 When a section is authorized for implementation:
@@ -448,5 +489,7 @@ When a section is authorized for implementation:
 5. Confirm the commit link, changed behavior and remaining work. Report CI/APK status separately.
 6. No merge, release, new branch or automatic deployment is implied by a push.
 
-Section 1 development was authorized after this plan was reviewed. Later sections and GitHub
-pushes still follow the authorization workflow above.
+The user has authorized ongoing implementation and checkpoint pushes on the working branch.
+Continue across sections and report progress after roughly 30 minutes rather than waiting for
+approval after each section. Device testing is planned by the user after each five-section batch;
+keep those checks pending until results are supplied. No main merge, PR or release is authorized.

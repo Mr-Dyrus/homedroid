@@ -60,10 +60,12 @@ class GameServers private constructor(private val ctx: Context) {
     private fun javaReady(major: Int) = File(alpine.root, "usr/lib/jvm/java-$major-openjdk/bin/java").isFile
     private fun row(i: GameServersCore.Instance): JSONObject {
         val isRequested = i.id in requested()
-        val run = runState(daemon(i))
+        val d = daemon(i)
+        val run = runState(d)
         return i.json().put("hasJar", store.jar(i.id).isFile).put("javaReady", javaReady(i.java))
             .put("requested", isRequested).put("state", run?.state ?: "stopped")
             .put("canEdit", GameServersCore.canEdit(isRequested, run))
+            .put("readiness", d?.readiness?.status?.name?.lowercase() ?: "inactive")
     }
     @Synchronized fun ports(): Set<Int> = store.all().map { it.port }.toSet()
     @Synchronized fun specs(): List<Spec> {
@@ -73,7 +75,7 @@ class GameServers private constructor(private val ctx: Context) {
             val mount = File(alpine.root, "srv/game")
             check(mount.isDirectory || mount.mkdirs()) { "Cannot prepare the game server mount" }
             Spec(i.service, alpine.daemonCommand(i.service, GameServersCore.argv(i), binds = listOf(store.dir(i.id).path to "/srv/game"), workdir = "/srv/game"),
-                alpine.processEnv(), interactive = true, stopCommand = "stop", stopGraceMs = 30_000, restartOnExit = i.restartOnCrash)
+                alpine.processEnv(), interactive = true, stopCommand = "stop", stopGraceMs = 30_000, restartOnExit = i.restartOnCrash, readiness = ReadinessCore.Mode.MINECRAFT)
         }
     }
     fun handle(r: Request, seg: List<String>): Response = try {

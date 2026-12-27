@@ -1031,7 +1031,7 @@ test('game server mock validates independent instances, consent, ports and read 
   assert.equal((await f.request('game-servers', 'GET', undefined, false)).status, 401);
   const a = await f.request('game-servers', 'POST', {name: 'Survival', port: 25566});
   assert.equal(a.status, 200); assert.match(a.data.id, /^mc-[a-f0-9]{32}$/);
-  assert.equal(a.data.acceptEula, false); assert.equal(a.data.autoStart, false); assert.equal(a.data.requested, false);
+  assert.equal(a.data.acceptEula, false); assert.equal(a.data.autoStart, false); assert.equal(a.data.requested, false); assert.equal(a.data.readiness, 'inactive');
   const b = await f.request('game-servers', 'POST', {name: 'Creative', software: 'vanilla', port: 25567});
   assert.equal(b.status, 200); assert.notEqual(a.data.id, b.data.id);
   for (const body of [{name:'Duplicate',port:25566},{name:'Reserved',port:8800},{name:'Wrong Java',port:25568,java:21.5},
@@ -1058,6 +1058,8 @@ test('game server mock exercises provision, lifecycle and bounded single-line co
   assert.equal((await f.request(`game-servers/${a.id}/start`,'POST',{})).status,200);
   data = await f.waitFor('game-servers',s=>!s.pending);
   assert.equal(data.instances[0].state,'running'); assert.equal(data.instances[1].state,'stopped');
+  data = await f.waitFor('game-servers',s=>s.instances[0].readiness==='ready');
+  assert.equal(data.instances[0].canEdit,false); assert.equal(data.instances[1].readiness,'inactive');
   assert.equal((await f.request(`game-servers/${a.id}`,'PUT',{memoryMb:2048})).status,409);
   assert.equal((await f.upload(`game-servers/${a.id}/jar`,Buffer.from('PK\x03\x04Main-Class: Demo'))).status,409);
   assert.equal((await f.request(`game-servers/${a.id}/console`,'POST',{command:'say hello\nstop'})).status,400);

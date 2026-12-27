@@ -41,7 +41,7 @@ function handle(p, method, seg, b, raw, query, fail, later) {
     row = (i) => {
       // Simulate terminal intent cleanup, not actual process supervision.
       if (i.state === 'stopped' && s.lifecycleTarget !== i.id) i.requested = false;
-      return { ...i, canEdit: !i.requested && i.state === 'stopped', javaReady: s.java.has(i.java) };
+      return { ...i, readiness: i.state === 'running' ? (i.readiness || 'unconfirmed') : 'inactive', canEdit: !i.requested && i.state === 'stopped', javaReady: s.java.has(i.java) };
     };
   const idle = () => {
     if (s.pending) fail(409, 'A game server operation is already queued or running');
@@ -113,6 +113,7 @@ function handle(p, method, seg, b, raw, query, fail, later) {
     stopped(i);
     if (query.get('confirm') !== i.id) fail(400, 'Confirm the instance ID');
     s.instances = s.instances.filter((x) => x !== i);
+    if (s.attempts) delete s.attempts[i.id];
     return { ok: true };
   }
   if (seg.length === 2 && seg[1] === 'jar' && method === 'POST') {
@@ -146,6 +147,7 @@ function handle(p, method, seg, b, raw, query, fail, later) {
       s.logs[i.id] = s.logs[i.id].slice(-200);
       if (b.command.replace(/^\//, '').trim() === 'stop') {
         i.state = 'stopped';
+        i.readiness = 'inactive';
         row(i);
       }
       return { ok: true };
@@ -157,6 +159,13 @@ function handle(p, method, seg, b, raw, query, fail, later) {
         throw new Error('Accept the EULA, upload a jar and install Java first');
       i.requested = seg[1] !== 'stop';
       i.state = i.requested ? 'running' : 'stopped';
+      i.readiness = i.requested ? 'starting' : 'inactive';
+      const attempt = (s.attempts ||= {})[i.id] = (s.attempts[i.id] || 0) + 1;
+      if (i.requested) later(() => {
+        if (s.attempts[i.id] !== attempt || i.state !== 'running' || i.readiness !== 'starting' || !s.instances.includes(i)) return;
+        i.readiness = 'ready';
+        s.logs[i.id].push('[12:00:00 INFO]: Done (0.500s)! For help, type "help"');
+      }, 500);
       s.logs[i.id].push(
         i.requested ? 'Demo server process started (no real Minecraft process).' : 'Saving world; demo server stopped.',
       );

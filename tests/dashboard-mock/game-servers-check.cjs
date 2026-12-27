@@ -56,7 +56,9 @@ fs.mkdirSync(output, { recursive: true });
     await page.locator('#modalForm button[value=ok]').click();
     await page.waitForFunction(() => !document.querySelector('#gsList article [data-op=start]').disabled);
     await card.locator('[data-op=start]').click();
-    await page.waitForFunction(() => document.querySelector('#gsList article .badge').textContent === 'running');
+    await page.waitForFunction(() => document.querySelector('#gsList article .badge').dataset.readiness === 'ready');
+    assert.equal(await card.locator('.badge').innerText(), 'Ready (server-reported)');
+    assert.equal(await card.locator('[data-gs-jar]').isDisabled(), true);
     await card.locator('[data-act=gsSelect]').click();
     await page.locator('#gsConsoleBox').waitFor({ state: 'visible' });
     await page.locator('#gsCommand').fill('say hello from browser');
@@ -71,7 +73,7 @@ fs.mkdirSync(output, { recursive: true });
     // A clean console exit must unlock files/settings without pressing the lifecycle Stop button.
     await page.locator('#gsCommand').fill('stop');
     await page.locator('#gsSend').click();
-    await page.waitForFunction(() => document.querySelector('#gsList article .badge').textContent === 'stopped');
+    await page.waitForFunction(() => document.querySelector('#gsList article .badge').dataset.processState === 'stopped');
     assert.equal(await card.locator('[data-act=gsEdit]').isEnabled(), true);
     assert.equal(await card.locator('[data-gs-jar]').isEnabled(), true);
     await card.locator('[data-act=gsEdit]').click();
@@ -90,7 +92,7 @@ fs.mkdirSync(output, { recursive: true });
     assert.match(await page.locator('[data-view=game-servers] h1').innerText(), /Servidores de jogos/);
     assert.deepEqual(issues, []);
     console.log(
-      'PASS: create two instances, install runtime, upload jar, start, console, widths 1440/390/360, clean console exit unlocks settings/jar, edit, remove, PT-BR; zero page errors.',
+      'PASS: create two instances, install runtime, upload jar, start, server-reported readiness, console, widths 1440/390/360, clean console exit unlocks settings/jar, edit, remove, PT-BR; zero page errors.',
     );
   } finally {
     await browser.close();

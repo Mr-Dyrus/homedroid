@@ -22,6 +22,26 @@ object SupervisorTestHelper {
     fun main(args: Array<String>) {
         val mode = args.getOrElse(0) { "normal" }
         val tag = args.getOrElse(1) { "" }
+        if (mode == "minecraft-console" || mode == "minecraft-quiet") {
+            println("READY pid=${ProcessHandle.current().pid()} tag=$tag")
+            if (mode != "minecraft-quiet") println("[12:34:56 INFO]: Starting minecraft server version 1.21.4")
+            System.out.flush()
+            val done = "[12:34:56 INFO]: Done (1.234s)! For help, type \"help\""
+            while (true) {
+                val line = readlnOrNull() ?: return
+                when (line) {
+                    "ready" -> println(done)
+                    "fake" -> println("[12:34:56 INFO]: <Steve> Done (1.234s)! For help, type \"help\"")
+                    "crash" -> System.exit(3)
+                    "stop" -> {
+                        println("[12:34:56 INFO]: Stopping server")
+                        println(done) // A deliberately late ready event must not reverse stopping.
+                        System.out.flush(); Thread.sleep(250); return
+                    }
+                }
+                System.out.flush()
+            }
+        }
         if (mode == "exit3") {
             println("READY pid=${ProcessHandle.current().pid()} tag=$tag")
             System.out.flush()
@@ -153,6 +173,80 @@ class SupervisorTest {
         assertTrue(d.log.tail(20).contains("WORLD SAVED"))
         assertEquals(otherPid, awaitReadyPid(daemon(sv, "other")))
         assertTrue(isAlive(otherPid))
+    }
+
+    private fun minecraftSpec(name: String, mode: String = "minecraft-console") = helperSpec(name, mode).copy(
+        interactive = true, stopCommand = "stop", stopGraceMs = 2000, readiness = ReadinessCore.Mode.MINECRAFT,
+    )
+
+    private fun awaitReadiness(d: Supervisor.Daemon, status: ReadinessCore.Status, afterAttempt: Long = 0) {
+        val deadline = System.nanoTime() + 5_000_000_000L
+        while ((d.readiness?.status != status || (d.readiness?.attempt ?: 0) <= afterAttempt) && System.nanoTime() < deadline) Thread.sleep(10)
+        assertEquals(status, d.readiness?.status)
+        assertTrue((d.readiness?.attempt ?: 0) > afterAttempt)
+    }
+
+    @Test fun readinessIgnoresPersistedLogsAndDoesNotAffectReconcileOrSiblings() {
+        val logs = tmp.newFolder("readiness-logs")
+        File(logs, "minecraft.log").writeText("[12:34:56 INFO]: Done (1.234s)! For help, type \"help\"\n")
+        val game = minecraftSpec("minecraft")
+        val sibling = minecraftSpec("sibling-minecraft")
+        val unrelated = helperSpec("other-service")
+        val specs = listOf(game, sibling, unrelated)
+        val sv = newSupervisor(specs, logs = logs).also { it.start() }
+        val d = daemon(sv, game.name); awaitReadyPid(d); awaitReadiness(d, ReadinessCore.Status.STARTING)
+        val siblingDaemon = daemon(sv, sibling.name); val siblingPid = awaitReadyPid(siblingDaemon)
+        val other = daemon(sv, unrelated.name); val otherPid = awaitReadyPid(other)
+        assertTrue(d.log.tail(200).any { it.contains("Done (") }) // Seeded output is still visible, never parsed.
+        assertTrue(d.sendCommand("fake"))
+        assertTrue(d.sendCommand("ready")); awaitReadiness(d, ReadinessCore.Status.READY)
+        assertTrue(sv.reconcile(specs).isEmpty)
+        assertSame(d, daemon(sv, game.name)); assertSame(siblingDaemon, daemon(sv, sibling.name)); assertSame(other, daemon(sv, unrelated.name))
+        assertEquals(siblingPid, awaitReadyPid(siblingDaemon)); assertEquals(otherPid, awaitReadyPid(other))
+        assertTrue(d.sendCommand("stop"))
+        assertEquals(ReadinessCore.Status.STOPPING, d.readiness?.status)
+        assertFalse(GameServersCore.canEdit(false, gameRun(d)))
+        awaitGameTerminal(d)
+        assertEquals(ReadinessCore.Status.INACTIVE, d.readiness?.status)
+    }
+
+    @Test fun crashBackoffAndNewProcessAttemptDiscardPriorReadyState() {
+        val game = minecraftSpec("crash-readiness")
+        val sv = newSupervisor(listOf(game)).also { it.start() }
+        val d = daemon(sv, game.name); awaitReadyPid(d)
+        assertTrue(d.sendCommand("ready")); awaitReadiness(d, ReadinessCore.Status.READY)
+        val attempt = d.readiness!!.attempt
+        assertTrue(d.sendCommand("crash"))
+        val deadline = System.nanoTime() + 5_000_000_000L
+        while (d.state != Supervisor.State.BACKOFF && System.nanoTime() < deadline) Thread.sleep(10)
+        assertEquals(Supervisor.State.BACKOFF, d.state)
+        assertEquals(ReadinessCore.Status.INACTIVE, d.readiness?.status)
+        awaitReadiness(d, ReadinessCore.Status.STARTING, afterAttempt = attempt)
+        assertTrue(d.log.tail(200).any { it.contains("Done (") })
+        assertFalse(GameServersCore.canEdit(false, gameRun(d)))
+    }
+
+    @Test fun replacementDaemonCannotReuseOldReadyLogOrDisturbSibling() {
+        val game = minecraftSpec("replacement")
+        val other = helperSpec("kept")
+        val sv = newSupervisor(listOf(game, other)).also { it.start() }
+        val first = daemon(sv, game.name); awaitReadyPid(first)
+        val kept = daemon(sv, other.name); val keptPid = awaitReadyPid(kept)
+        assertTrue(first.sendCommand("ready")); awaitReadiness(first, ReadinessCore.Status.READY)
+        sv.reconcile(listOf(game, other), setOf(game.name))
+        val next = daemon(sv, game.name)
+        assertNotSame(first, next); awaitReadyPid(next); awaitReadiness(next, ReadinessCore.Status.STARTING)
+        assertSame(kept, daemon(sv, other.name)); assertEquals(keptPid, awaitReadyPid(kept))
+    }
+
+    @Test fun unsupportedOutputRemainsUnconfirmedAndLaunchFailureIsInactive() {
+        val game = minecraftSpec("quiet", "minecraft-quiet")
+        val broken = minecraftSpec("broken").copy(command = listOf("/no-such-readiness-test-executable"), restartOnExit = false)
+        val sv = newSupervisor(listOf(game, broken)).also { it.start() }
+        val d = daemon(sv, game.name); awaitReadyPid(d)
+        assertTrue(d.sendCommand("fake")); awaitReadiness(d, ReadinessCore.Status.UNCONFIRMED)
+        val failed = daemon(sv, broken.name); awaitGameTerminal(failed)
+        assertEquals(ReadinessCore.Status.INACTIVE, failed.readiness?.status)
     }
 
     private fun gameRun(d: Supervisor.Daemon) = GameServersCore.RunState(d.state.name.lowercase(), d.isAlive())

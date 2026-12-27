@@ -37,7 +37,10 @@ Backups (`backups.cjs`): `GET/POST /api/backups` (settings validated like Backup
 
 Game Servers (`game-servers.cjs`): `/api/game-servers` implements independent synthetic Minecraft
 instances with settings, Java runtime jobs, jar upload markers, start/stop/restart, per-instance
-console lines and removal without executing any code. The page explicitly labels its current
+console lines, attempt-scoped synthetic startup/readiness, and removal without executing any code.
+Readiness is simulated after a short delay; obsolete attempt callbacks cannot mark replacements ready.
+Production log matching/stop ordering is tested by pure/JVM subprocess tests, not established by this mock.
+The page explicitly labels its current
 milestone limitations. `game-servers-check.cjs` is an optional Playwright workflow against a
 **fresh** mock; it creates/removes synthetic instances. Real ZIP validation and process/world-save
 behavior are covered separately by JVM tests, not by this mock. See `docs/game-servers.md`.
