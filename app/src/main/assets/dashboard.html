@@ -1277,6 +1277,7 @@ html:is([data-skin="oled"], [data-skin^="contrast-"]) { --rim: transparent; }
 #gsList .row, #gsCommandForm { flex-wrap: wrap; }
 #gsList input[type="file"] { min-width: 0; max-width: 100%; width: 100%; }
 #gsList .btn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.gs-operation .btn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 #gsList .badge { max-width: 100%; height: auto; min-height: 21px; white-space: normal; overflow-wrap: anywhere; }
 </style>
 </head>
@@ -1842,7 +1843,7 @@ html:is([data-skin="oled"], [data-skin^="contrast-"]) { --rim: transparent; }
       <div class="page-head"><div class="grow"><h1>Game servers</h1><div class="sub">Independent Minecraft servers hosted on this phone.</div></div><button id="gsCreate" class="btn primary" data-act="gsCreate">Create Minecraft server</button></div>
       <div class="hint">Server-reported readiness does not verify network access or plugin health.</div>
       <div class="notice info" style="margin-bottom:16px">First milestone: Paper and Vanilla with uploaded server jars. Automatic downloads, other loaders, backups and Lodestone feature parity are still in development.</div>
-      <div id="gsJob"></div><div id="gsPending" class="hint" role="status"></div>
+      <div id="gsPending" class="hint" role="status"></div><div id="gsOperation" role="status"></div>
       <div class="grid" id="gsList"></div>
       <div class="card pad stack hidden" id="gsConsoleBox" style="margin-top:16px"><h2>Server console</h2><b id="gsConsoleName" translate="no"></b>
         <pre id="gsConsole" translate="no" dir="ltr" style="max-height:360px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere"></pre>
@@ -2051,6 +2052,16 @@ html:is([data-skin="oled"], [data-skin^="contrast-"]) { --rim: transparent; }
 const DASH_LOCALES = ['pt-BR', 'ar', 'ru', 'de'];
 const DASH_ROWS = [
 // ---- rows begin
+  ["Only queued operations can be cancelled. Running operations must finish.", "Somente operações na fila podem ser canceladas. As operações em andamento devem terminar.", "يمكن إلغاء العمليات المنتظرة فقط. يجب انتظار انتهاء العمليات الجارية.", "Можно отменить только операции в очереди. Выполняющиеся операции должны завершиться.", "Nur eingereihte Vorgänge können abgebrochen werden. Laufende Vorgänge müssen beendet werden."],
+  ["Operation queued", "Operação na fila", "العملية في قائمة الانتظار", "Операция в очереди", "Vorgang eingereiht"],
+  ["Operation running", "Operação em andamento", "العملية قيد التنفيذ", "Операция выполняется", "Vorgang läuft"],
+  ["Waiting to cancel", "Aguardando cancelamento", "بانتظار الإلغاء", "Ожидание отмены", "Warten auf Abbruch"],
+  ["Operation completed", "Operação concluída", "اكتملت العملية", "Операция завершена", "Vorgang abgeschlossen"],
+  ["Operation failed", "Falha na operação", "فشلت العملية", "Ошибка операции", "Vorgang fehlgeschlagen"],
+  ["Operation cancelled", "Operação cancelada", "أُلغيت العملية", "Операция отменена", "Vorgang abgebrochen"],
+  ["Server operation", "Operação do servidor", "عملية الخادم", "Операция сервера", "Servervorgang"],
+  ["Cancel queued operation", "Cancelar operação na fila", "إلغاء العملية المنتظرة", "Отменить операцию в очереди", "Eingereihten Vorgang abbrechen"],
+  ["Cancellation waits for the shared job queue to acknowledge it.", "O cancelamento aguarda a confirmação da fila de tarefas compartilhada.", "ينتظر الإلغاء تأكيد قائمة المهام المشتركة.", "Отмена ожидает подтверждения общей очереди заданий.", "Der Abbruch wartet auf die Bestätigung der gemeinsamen Auftragswarteschlange."],
   ["Stopped", "Parado", "متوقف", "Остановлен", "Gestoppt"],
   ["Stopping", "Parando", "جارٍ الإيقاف", "Останавливается", "Wird gestoppt"],
   ["Restarting after a crash", "Reiniciando após falha", "إعادة التشغيل بعد التعطل", "Перезапуск после сбоя", "Neustart nach Absturz"],
@@ -11744,6 +11755,16 @@ function gsStatus(i) {
   if (i.state === 'running') return t(i.readiness === 'ready' ? 'Ready (server-reported)' : 'Running — readiness unconfirmed');
   return t('Readiness unconfirmed');
 }
+function gsOperation(op) {
+  if (!op) return '';
+  const kinds = {start: 'Start', stop: 'Stop', restart: 'Restart', runtime: 'Install Java'};
+  const states = {queued: 'Operation queued', running: 'Operation running', cancelling: 'Waiting to cancel', succeeded: 'Operation completed', failed: 'Operation failed', cancelled: 'Operation cancelled'};
+  return `<div class="gs-operation stack" style="gap:6px;overflow-wrap:anywhere"><div class="hint">${esc(t(kinds[op.kind] || 'Server operation'))} · ${esc(t(states[op.state] || 'Server operation'))}${op.java ? ` · <span translate="no">Java ${esc(op.java)}</span>` : ''}</div>
+    ${op.error ? `<div class="notice bad" translate="no">${esc(op.error)}</div>` : ''}
+    ${op.cancellable && op.state === 'queued' ? `<button class="btn sm" data-act="gsCancel" data-operation="${esc(op.id)}">${esc(t('Cancel queued operation'))}</button>` : ''}
+    ${op.state === 'running' ? `<div class="hint">${esc(t('Only queued operations can be cancelled. Running operations must finish.'))}</div>` : ''}
+    ${op.state === 'cancelling' ? `<div class="hint">${esc(t('Cancellation waits for the shared job queue to acknowledge it.'))}</div>` : ''}</div>`;
+}
 function gsCards(data) {
   const busy = !!data.pending;
   return data.instances.map(i => {
@@ -11758,6 +11779,7 @@ function gsCards(data) {
         <button class="btn sm" data-act="gsSelect" data-id="${esc(i.id)}">Console</button>
         <button class="btn sm" data-act="gsEdit" data-id="${esc(i.id)}" ${!stopped || busy ? 'disabled' : ''}>Settings</button>
         <button class="btn sm" data-act="gsRuntime" data-id="${esc(i.id)}" ${i.javaReady || busy ? 'disabled' : ''}>${esc(t(i.javaReady ? 'Java installed' : 'Install Java'))}</button></div>
+      ${gsOperation(i.operation)}
       <label class="field">Server jar<input type="file" accept=".jar,application/java-archive" data-gs-jar="${esc(i.id)}" ${!stopped || busy ? 'disabled' : ''}></label>
       <button class="btn ghost sm danger" data-act="gsRemove" data-id="${esc(i.id)}" ${!stopped || busy ? 'disabled' : ''}>Remove from list</button>
     </article>`;
@@ -11770,10 +11792,8 @@ async function renderGameServers() {
   if (gs.target !== target) { gs.selected = ''; gs.target = target; }
   gs.instances = data.instances; gs.pending = !!data.pending;
   setHTML($('#gsList'), gsCards(data));
-  const [job] = await Promise.all([api('job')]);
-  if (target !== node || tab !== 'game-servers') return;
-  renderJob(job, $('#gsJob'));
-  $('#gsPending').textContent = data.pending ? t('A game server operation is queued or running.') : data.job?.error || '';
+  $('#gsPending').textContent = data.pending ? t('A game server operation is queued or running.') : '';
+  setHTML($('#gsOperation'), gsOperation(data.operation));
   const selected = data.instances.find(i => i.id === gs.selected);
   $('#gsConsoleBox').classList.toggle('hidden', !selected);
   $('#gsCreate').disabled = gs.pending;
@@ -11819,6 +11839,11 @@ Object.assign(ACT, {
   async gsAction(b) {
     b.disabled = true;
     try { await api(`game-servers/${b.dataset.id}/${b.dataset.op}`, {method: 'POST'}); refresh(); }
+    catch (e) { toast(e.message, true); b.disabled = false; }
+  },
+  async gsCancel(b) {
+    b.disabled = true;
+    try { await api(`game-servers/operations/${b.dataset.operation}/cancel`, {method: 'POST'}); refresh(); }
     catch (e) { toast(e.message, true); b.disabled = false; }
   },
   async gsRuntime(b) {

@@ -221,3 +221,46 @@ test('mock readiness belongs to the new attempt, not queued or previous ready ca
   instance.state = 'backoff'; instance.readiness = 'ready';
   assert.equal(call('GET').instances[0].readiness, 'inactive');
 });
+
+test('scoped operation renderer escapes errors and offers cancellation only while queued', () => {
+  const { context } = load();
+  context.op = {id: 'op-a', kind: 'start', state: 'queued', cancellable: true, error: '<img onerror=bad()>'};
+  let output = vm.runInContext('gsOperation(op)', context);
+  assert.match(output, /Operation queued/); assert.match(output, /data-act="gsCancel"/);
+  assert.match(output, /&lt;img/); assert.doesNotMatch(output, /<img/);
+  for (const state of ['running', 'cancelling', 'failed', 'cancelled', 'succeeded']) {
+    context.op.state = state;
+    output = vm.runInContext('gsOperation(op)', context);
+    assert.doesNotMatch(output, /data-act="gsCancel"/);
+  }
+});
+test('mock queued cancellation acknowledges without starting or adding unbounded pending jobs', () => {
+  const { id, instance, call, jobs } = mockGame();
+  const queued = call('POST', [id, 'start']);
+  assert.equal(call('POST', ['operations', queued.operation.id, 'cancel']).operation.state, 'cancelling');
+  assert.throws(() => call('POST', [id, 'restart']), {status: 409});
+  jobs.shift()();
+  const data = call('GET');
+  assert.equal(data.pending, null); assert.equal(data.operation.state, 'cancelled');
+  assert.equal(instance.state, 'stopped'); assert.equal(jobs.length, 0);
+  assert.throws(() => call('POST', ['operations', queued.operation.id, 'cancel']), {status: 409});
+});
+test('mock per-instance failure survives later unrelated runtime work', () => {
+  const { id, instance, call, jobs } = mockGame();
+  instance.acceptEula = false;
+  call('POST', [id, 'start']); jobs.shift()();
+  assert.equal(call('GET').instances[0].operation.state, 'failed');
+  call('POST', ['runtime'], {java: 17}); jobs.shift()();
+  const data = call('GET');
+  assert.equal(data.operation.kind, 'runtime'); assert.equal(data.operation.state, 'succeeded');
+  assert.equal(data.instances[0].operation.state, 'failed');
+  assert.match(data.instances[0].operation.error, /EULA/);
+});
+test('cancel action uses the selected phone endpoint and recovers on rejection', async () => {
+  const calls = [], errors = [];
+  const {actions} = load({api: async (...args) => { calls.push(args); throw new Error('Already running'); }, toast: e => errors.push(e)});
+  const button = {dataset: {operation: 'op-a'}, disabled: false};
+  await actions.gsCancel(button);
+  assert.equal(calls[0][0], 'game-servers/operations/op-a/cancel'); assert.equal(calls[0][1].method, 'POST');
+  assert.equal(button.disabled, false); assert.deepEqual(errors, ['Already running']);
+});

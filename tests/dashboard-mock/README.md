@@ -40,6 +40,8 @@ instances with settings, Java runtime jobs, jar upload markers, start/stop/resta
 console lines, attempt-scoped synthetic startup/readiness, and removal without executing any code.
 Readiness is simulated after a short delay; obsolete attempt callbacks cannot mark replacements ready.
 Production log matching/stop ordering is tested by pure/JVM subprocess tests, not established by this mock.
+Scoped lifecycle/runtime operations include bounded last results and queued cancellation via
+`POST /api/game-servers/operations/<id>/cancel`; cancelled callbacks acknowledge without work.
 The page explicitly labels its current
 milestone limitations. `game-servers-check.cjs` is an optional Playwright workflow against a
 **fresh** mock; it creates/removes synthetic instances. Real ZIP validation and process/world-save

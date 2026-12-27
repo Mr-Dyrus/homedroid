@@ -18,6 +18,7 @@ class GameServers private constructor(private val ctx: Context) {
     private val alpine = Alpine(ctx, paths)
     private var wanted: MutableSet<String>? = null
     private var pending: String? = null
+    private val operations = GameOperationsCore.Tracker()
     // Protect the old terminal daemon until the queued lifecycle job has reconciled its replacement.
     private var lifecycleTarget: String? = null
     private var priorSessionSupervisor: Supervisor? = null
@@ -66,6 +67,7 @@ class GameServers private constructor(private val ctx: Context) {
             .put("requested", isRequested).put("state", run?.state ?: "stopped")
             .put("canEdit", GameServersCore.canEdit(isRequested, run))
             .put("readiness", d?.readiness?.status?.name?.lowercase() ?: "inactive")
+            .put("operation", operations.latest(i.id)?.json() ?: JSONObject.NULL)
     }
     @Synchronized fun ports(): Set<Int> = store.all().map { it.port }.toSet()
     @Synchronized fun specs(): List<Spec> {
@@ -82,7 +84,13 @@ class GameServers private constructor(private val ctx: Context) {
         when {
             seg.isEmpty() && r.method == "GET" -> synchronized(this) {
                 Response.json(JSONObject().put("schema", 1).put("address", Device.dashboardIpv4(ctx) ?: JSONObject.NULL).put("instances", JSONArray(store.all().map(::row)))
-                    .put("pending", pending ?: JSONObject.NULL).put("job", JSONObject().put("running", Jobs.running).put("title", Jobs.title ?: "").put("error", Jobs.error ?: JSONObject.NULL)))
+                    .put("pending", pending ?: JSONObject.NULL)
+                    .put("operation", (operations.current() ?: operations.recent().firstOrNull())?.json() ?: JSONObject.NULL).put("job", JSONObject().put("running", Jobs.running).put("title", Jobs.title ?: "").put("error", Jobs.error ?: JSONObject.NULL)))
+            }
+            seg.size == 3 && seg[0] == "operations" && seg[2] == "cancel" && r.method == "POST" -> synchronized(this) {
+                require(Regex("op-[a-f0-9]{32}").matches(seg[1])) { "Invalid game operation ID" }
+                if (!operations.cancel(seg[1])) throw Conflict("Only a queued operation can be cancelled")
+                Response.json(JSONObject().put("operation", operations.current()!!.json()))
             }
             seg.isEmpty() && r.method == "POST" -> synchronized(this) {
                 available()
@@ -98,7 +106,7 @@ class GameServers private constructor(private val ctx: Context) {
                 require(body.length() == 1 && value is Number && value.toDouble() == value.toInt().toDouble()) { "Choose Java 17, 21 or 25" }
                 val major = value.toInt()
                 require(major in setOf(17, 21, 25)) { "Choose Java 17, 21 or 25" }
-                queue("Install Java $major") {
+                queue(GameOperationsCore.Kind.RUNTIME, "Install Java $major", java = major) {
                     alpine.ensure(Jobs::line)
                     check(alpine.run("apk add --no-cache openjdk$major-jre-headless ca-certificates", Jobs::line) == 0) { "Java installation failed" }
                     check(javaReady(major)) { "Java executable was not installed" }
@@ -117,7 +125,7 @@ class GameServers private constructor(private val ctx: Context) {
                 available(); val i = instance(seg[0]); stopped(i)
                 require(r.query["confirm"] == i.id) { "Confirm the instance ID" }
                 // Retain files, including the world. Destructive deletion/import comes with the recovery milestone.
-                store.save(store.all().filterNot { it.id == i.id }); requested().remove(i.id)
+                store.save(store.all().filterNot { it.id == i.id }); requested().remove(i.id); operations.forget(i.id)
                 Response.ok()
             }
             seg.size == 2 && seg[1] == "jar" && r.method == "POST" -> upload(r, seg[0])
@@ -134,7 +142,7 @@ class GameServers private constructor(private val ctx: Context) {
             seg.size == 2 && seg[1] in setOf("start", "stop", "restart") && r.method == "POST" -> {
                 val id = seg[0]; val action = seg[1]
                 synchronized(this) { instance(id) }
-                queue("$action Minecraft server", lifecycleId = id) {
+                queue(GameOperationsCore.Kind.valueOf(action.uppercase()), "$action Minecraft server", lifecycleId = id) {
                     val i = synchronized(this) {
                         val current = instance(id)
                         if (action != "stop") {
@@ -160,16 +168,32 @@ class GameServers private constructor(private val ctx: Context) {
       catch (e: org.json.JSONException) { Response.error(400, "Invalid game server request") }
       catch (e: IOException) { Response.error(500, e.message ?: "Game server storage failed") }
 
-    private fun queue(title: String, lifecycleId: String? = null, work: () -> Unit): Response = synchronized(this) {
-        available(); pending = title; lifecycleTarget = lifecycleId
+    private fun queue(kind: GameOperationsCore.Kind, title: String, lifecycleId: String? = null, java: Int? = null, work: () -> Unit): Response = synchronized(this) {
+        available()
+        val op = operations.enqueue(kind, lifecycleId, java)
+        pending = title; lifecycleTarget = lifecycleId
         val submitted = ServerService.submitJob {
-            Jobs.begin(title)
-            var error: String? = null
-            try { work() } catch (e: Exception) { error = e.message ?: "Game server operation failed" }
-            finally { Jobs.finish(error); synchronized(this) { pending = null; lifecycleTarget = null } }
+            val claimed = synchronized(this) {
+                operations.claim(op.id).also { started ->
+                    if (!started && operations.current() == null) { pending = null; lifecycleTarget = null }
+                }
+            }
+            // Cancelled jobs do not touch global Jobs or interrupt a preceding install/daemon.
+            if (claimed) {
+                var error: String? = null
+                try { Jobs.begin(title); work() } catch (e: Exception) { error = e.message ?: "Game server operation failed" }
+                finally {
+                    try { Jobs.finish(error) }
+                    finally { synchronized(this) { operations.finish(op.id, error); pending = null; lifecycleTarget = null } }
+                }
+            }
         }
-        if (submitted == null) { pending = null; lifecycleTarget = null; throw Conflict("Start Homedroid before managing game servers") }
-        Response.json(JSONObject().put("queued", true))
+        if (submitted == null) {
+            operations.finish(op.id, "Start Homedroid before managing game servers")
+            pending = null; lifecycleTarget = null
+            throw Conflict("Start Homedroid before managing game servers")
+        }
+        Response.json(JSONObject().put("queued", true).put("operation", op.json()))
     }
     private fun upload(r: Request, id: String): Response {
         if (r.length !in 1..GameServersCore.MAX_JAR) return Response.error(413, "Server jars must be between 1 byte and 256 MB")

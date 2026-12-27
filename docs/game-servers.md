@@ -93,13 +93,14 @@ the existing cluster proxy. Mutations retain the dashboard's same-origin/CSRF de
 
 | Method/path | Behavior |
 | --- | --- |
-| `GET /` | Local instance metadata, process states, `readiness`, requested intent, `canEdit`, LAN address, pending operation and job status; no provider I/O |
+| `GET /` | Local instance metadata, process states, `readiness`, requested intent, `canEdit`, scoped operations, LAN address, pending operation and job status; no provider I/O |
 | `POST /` | Create a stopped, unprovisioned instance |
 | `PUT /<id>` | Patch stopped instance settings; reject unknown keys, invalid types and duplicate/reserved ports |
 | `DELETE /<id>?confirm=<id>` | Remove stopped instance's registration, retain data |
 | `POST /runtime` | Queue Java installation, body `{ "java": 17 | 21 | 25 }` |
 | `POST /<id>/jar` | Raw, bounded runnable-jar upload; stopped instances only |
-| `POST /<id>/{start,stop,restart}` | Queue independent lifecycle job; follow `pending` and job results |
+| `POST /<id>/{start,stop,restart}` | Queue independent lifecycle job; returns an attributed operation ID; follow `pending` and operation results |
+| `POST /operations/<operation-id>/cancel` | Request cancellation only while queued; 409 for running, completed, unknown or already-cancelling jobs |
 | `GET /<id>/console` | Last 200 lines from that instance |
 | `POST /<id>/console` | Queue one game-console line, body `{ "command": "list" }` |
 
@@ -238,3 +239,24 @@ Completed source checkpoint; pushed separately after Section 1 under the user’
   Status polling reads cached observations; existing Supervisor restart/backoff behavior is unchanged.
 - Physical Android/proot, real Paper/Vanilla versions/log variants, game joins and plugin health
   remain unverified. No new CI build or APK was requested or produced by this section.
+
+### Section 3 checkpoint — scoped operations and safe queued cancellation
+
+- Lifecycle and Java runtime jobs return stable operation IDs with kind, instance/runtime target,
+  queued/running/cancelling/succeeded/failed/cancelled state and bounded error details. These are
+  separate from global `Jobs`, so an unrelated install cannot overwrite an instance's last failure.
+- One admitted game job; at most 32 completed results, in memory only, with errors limited to
+  2048 characters. Each card receives its last retained operation; the header shows current/last work.
+  There is no durable audit history or background operation polling beyond the existing page poll.
+- Only queued work can be cancelled. Cancellation waits for the shared installer queue to acknowledge
+  it before releasing the mutation guard; the callback then performs no work and does not alter
+  global Jobs. This prevents accumulating an unbounded queue of cancelled no-op jobs.
+- Running Java/package work, process reconciliation and world-saving stops cannot be cancelled by
+  this endpoint. It never kills a process or interrupts an unrelated install. Uploads are still
+  synchronous bounded HTTP transfers, not cancellable operation records. Byte-level upload/download
+  progress and active-job cancellation remain future slices; running state is not a fake percentage.
+- The game panel uses its scoped operation state, not another module's global job progress/error.
+  Detailed byte progress remains a later slice. Raw diagnostic errors
+  are escaped/untranslated; operation kinds/states and cancellation guidance use all five web locales.
+- Validation: full Node **603 passed**, focused JVM **75 passed**, all-production standalone Kotlin
+  compile, feature browser flow at 1440/390/360 plus PT-BR passed. No Gradle/lint/APK/device validation.

@@ -41,7 +41,8 @@ function handle(p, method, seg, b, raw, query, fail, later) {
     row = (i) => {
       // Simulate terminal intent cleanup, not actual process supervision.
       if (i.state === 'stopped' && s.lifecycleTarget !== i.id) i.requested = false;
-      return { ...i, readiness: i.state === 'running' ? (i.readiness || 'unconfirmed') : 'inactive', canEdit: !i.requested && i.state === 'stopped', javaReady: s.java.has(i.java) };
+      const operation = s.operation?.instanceId === i.id ? s.operation : (s.operations || []).find(o => o.instanceId === i.id);
+      return { ...i, operation: operation || null, readiness: i.state === 'running' ? (i.readiness || 'unconfirmed') : 'inactive', canEdit: !i.requested && i.state === 'stopped', javaReady: s.java.has(i.java) };
     };
   const idle = () => {
     if (s.pending) fail(409, 'A game server operation is already queued or running');
@@ -49,23 +50,36 @@ function handle(p, method, seg, b, raw, query, fail, later) {
   const stopped = (i) => {
     if (i.requested || i.state !== 'stopped') fail(409, 'Stop this server first');
   };
-  const queued = (title, fn, lifecycleId = null) => {
+  const remember = op => {
+    s.operations = [op, ...(s.operations || [])].slice(0, 32);
+    s.operation = null;
+  };
+  const queued = (title, fn, lifecycleId = null, java = null) => {
     idle();
-    s.pending = title;
-    s.lifecycleTarget = lifecycleId;
+    const op = {id: 'op-' + crypto.randomBytes(16).toString('hex'), kind: java ? 'runtime' : title.split(' ')[0], instanceId: lifecycleId, java, state: 'queued', cancellable: true, error: null};
+    s.pending = title; s.lifecycleTarget = lifecycleId; s.operation = op;
     later(() => {
+      if (op.state === 'cancelling') {
+        op.state = 'cancelled'; remember(op); s.pending = null; s.lifecycleTarget = null; return;
+      }
+      op.state = 'running'; op.cancellable = false;
       try {
-        fn();
-        s.error = null;
+        fn(); s.error = null; op.state = 'succeeded';
       } catch (e) {
-        s.error = e.message;
+        s.error = op.error = e.message.slice(0, 2048); op.state = 'failed';
       } finally {
-        s.pending = null;
-        s.lifecycleTarget = null;
+        s.pending = null; s.lifecycleTarget = null; remember(op);
       }
     }, 40);
-    return { queued: true };
+    return { queued: true, operation: {...op} };
   };
+  if (seg.length === 3 && seg[0] === 'operations' && seg[2] === 'cancel' && method === 'POST') {
+    if (!/^op-[a-f0-9]{32}$/.test(seg[1])) fail(400, 'Invalid game operation ID');
+    const op = s.operation;
+    if (!op || op.id !== seg[1] || op.state !== 'queued') fail(409, 'Only a queued operation can be cancelled');
+    op.state = 'cancelling'; op.cancellable = false;
+    return {operation: {...op}};
+  }
   if (!seg.length) {
     if (method === 'GET')
       return {
@@ -73,6 +87,7 @@ function handle(p, method, seg, b, raw, query, fail, later) {
         address: p.ips?.[0] || '192.168.1.50',
         instances: s.instances.map(row),
         pending: s.pending,
+        operation: s.operation || s.operations?.[0] || null,
         job: { running: !!s.pending, title: s.pending || '', error: s.error || null },
       };
     if (method === 'POST') {
@@ -94,7 +109,7 @@ function handle(p, method, seg, b, raw, query, fail, later) {
   }
   if (seg.join('/') === 'runtime' && method === 'POST') {
     if (!Number.isInteger(b.java) || ![17, 21, 25].includes(b.java)) fail(400, 'Choose Java 17, 21 or 25');
-    return queued('Install Java', () => s.java.add(b.java));
+    return queued('Install Java', () => s.java.add(b.java), null, b.java);
   }
   if (!ID.test(seg[0] || '')) fail(400, 'Invalid game server ID');
   const i = s.instances.find((i) => i.id === seg[0]);
@@ -114,6 +129,7 @@ function handle(p, method, seg, b, raw, query, fail, later) {
     if (query.get('confirm') !== i.id) fail(400, 'Confirm the instance ID');
     s.instances = s.instances.filter((x) => x !== i);
     if (s.attempts) delete s.attempts[i.id];
+    s.operations = (s.operations || []).filter(op => op.instanceId !== i.id);
     return { ok: true };
   }
   if (seg.length === 2 && seg[1] === 'jar' && method === 'POST') {

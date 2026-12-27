@@ -1,0 +1,56 @@
+package dev.homedroid
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class GameOperationsCoreTest {
+    private val a = "mc-" + "a".repeat(32)
+    private val b = "mc-" + "b".repeat(32)
+    @Test fun lifecycleOperationsAreScopedAndErrorsSurviveOtherInstances() {
+        val t = GameOperationsCore.Tracker()
+        val op = t.enqueue(GameOperationsCore.Kind.START, a)
+        assertTrue(op.json().getBoolean("cancellable")); assertTrue(t.claim(op.id))
+        assertFalse(t.cancel(op.id)); t.finish(op.id, "Failed A")
+        val next = t.enqueue(GameOperationsCore.Kind.STOP, b); assertTrue(t.claim(next.id)); t.finish(next.id)
+        assertEquals("Failed A", t.latest(a)?.error)
+        assertEquals(GameOperationsCore.State.SUCCEEDED, t.latest(b)?.state)
+        assertNull(t.current())
+    }
+    @Test fun cancellationIsAcknowledgedBeforeReleasingAdmissionAndNeverRunsWork() {
+        val t = GameOperationsCore.Tracker(); val op = t.enqueue(GameOperationsCore.Kind.RESTART, a)
+        assertTrue(t.cancel(op.id)); assertFalse(t.cancel(op.id))
+        assertEquals(GameOperationsCore.State.CANCELLING, t.current()?.state)
+        try { t.enqueue(GameOperationsCore.Kind.START, b); fail() } catch (_: IllegalStateException) { }
+        assertFalse(t.claim(op.id)); assertNull(t.current())
+        assertEquals(GameOperationsCore.State.CANCELLED, t.latest(a)?.state)
+        val next = t.enqueue(GameOperationsCore.Kind.START, b)
+        assertFalse(t.claim(op.id)); t.finish(op.id, "stale")
+        assertEquals(next, t.current())
+    }
+    @Test fun activeWorkCannotBeCancelledAndDuplicateClaimsAreRejected() {
+        val t = GameOperationsCore.Tracker(); val op = t.enqueue(GameOperationsCore.Kind.RUNTIME, java = 21)
+        assertTrue(t.claim(op.id)); assertFalse(t.claim(op.id)); assertFalse(t.cancel(op.id))
+        assertFalse(t.current()!!.json().getBoolean("cancellable"))
+        t.finish(op.id); assertEquals(GameOperationsCore.State.SUCCEEDED, t.latest()?.state)
+    }
+    @Test fun resultsAndErrorsAreBoundedAndCanBeForgotten() {
+        val t = GameOperationsCore.Tracker()
+        repeat(100) { val op = t.enqueue(GameOperationsCore.Kind.START, a); t.claim(op.id); t.finish(op.id, "x".repeat(3000)) }
+        assertEquals(32, t.recent().size); assertEquals(2048, t.latest(a)?.error?.length)
+        t.forget(a); assertTrue(t.recent().isEmpty())
+    }
+    @Test fun rejectedSubmissionIsAnAttributedFailureWithoutRunning() {
+        val t = GameOperationsCore.Tracker(); val op = t.enqueue(GameOperationsCore.Kind.START, a)
+        t.finish(op.id, "Service is off")
+        assertEquals(GameOperationsCore.State.FAILED, t.latest(a)?.state)
+        assertFalse(t.claim(op.id)); assertNull(t.current())
+    }
+    @Test fun validatesTargetsAndRuntimeVersions() {
+        for (work in listOf<() -> Unit>(
+            { GameOperationsCore.Tracker().enqueue(GameOperationsCore.Kind.START) },
+            { GameOperationsCore.Tracker().enqueue(GameOperationsCore.Kind.STOP, "../bad") },
+            { GameOperationsCore.Tracker().enqueue(GameOperationsCore.Kind.RUNTIME, a, 21) },
+            { GameOperationsCore.Tracker().enqueue(GameOperationsCore.Kind.RUNTIME, java = 18) },
+        )) { try { work(); fail() } catch (_: IllegalArgumentException) { } }
+    }
+}

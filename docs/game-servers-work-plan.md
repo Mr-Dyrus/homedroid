@@ -7,8 +7,8 @@ claims must be checked against source before implementation. The PDF is an input
 not evidence that Homedroid already supports its contents.
 
 Current foundation: commit `c889f44`; implementation status is documented in
-[`game-servers.md`](game-servers.md). Section 1 is pushed as `fdcd048`; Section 2 is implemented
-and automated-validated; later sections remain planned. Launcher-derived features are to live inside Homedroid, not a separate launcher app.
+[`game-servers.md`](game-servers.md). Section 1 is pushed as `fdcd048`; Section 2 is pushed as `47d9a75`; Section 3 adds scoped operation status and safe queued
+cancellation. Later sections remain scoped below as work proceeds. Launcher-derived features are to live inside Homedroid, not a separate launcher app.
 
 ## How the work is divided
 
@@ -28,7 +28,7 @@ and automated-validated; later sections remain planned. Launcher-derived feature
 
 ## Complete checklist grouping
 
-The batches below are candidate slices. Sections 1 and 2 have detailed scope and checkpoints below;
+The batches below are candidate slices. Completed sections have detailed scope and checkpoints below;
 subsequent slices will receive equally specific completion criteria before implementation.
 The listed batches cover the work areas but are not a promise that every complex bullet can
 be implemented in exactly one session.
@@ -476,6 +476,22 @@ UI redesign. Unknown historical/modded/localized formats are explicitly unconfir
 
 **Timebox:** target ~30 minutes active work, plus regression/compiler/browser waiting. Split rather
 than weakening attempt isolation if the observation hook requires a wider Supervisor rewrite.
+
+## Section 3 — bounded operation results and queued cancellation
+
+Implemented lifecycle/runtime operation identity, target, state and per-instance last result;
+32-result in-memory bound and 2048-character error bound; localized status/cancel UI; a queued-only
+cancel API. Cancellation retains admission until the shared queue acknowledges it, so cancelled
+callbacks cannot accumulate indefinitely or run lifecycle work. Running work is explicitly not
+cancellable. Upload byte progress, durable history and active cancellation are later slices, not
+claimed complete. Existing global Jobs remains shared infrastructure, not per-instance truth.
+
+Acceptance: one admitted operation; queued cancellation runs no work; claim/cancel race has only
+one winner; running work rejects cancellation; stale callbacks cannot alter a newer operation;
+instance A's failed result survives successful runtime/instance B work; retention/errors are bounded.
+
+Validation: 603 Node and 75 focused JVM tests, standalone production Kotlin compile and feature
+browser workflow at 1440/390/360 plus PT-BR passed. No phone/Gradle/lint/APK verification.
 
 ## Per-section closeout and GitHub workflow
 
