@@ -1304,6 +1304,11 @@ html:is([data-skin="oled"], [data-skin^="contrast-"]) { --rim: transparent; }
 .gs-steps li { counter-increment: step; color: var(--muted); font-size: 13px; padding: 8px; border-bottom: 2px solid var(--line); }
 .gs-steps li::before { content: counter(step) '. '; }
 .gs-steps [aria-current] { border-color: var(--accent); color: var(--text); font-weight: 600; }
+#modalForm.gs-setup-form { display: flex; flex-direction: column; max-height: calc(100dvh - 32px); }
+.gs-setup-form .dlg-head, .gs-setup-form .dlg-foot { flex-shrink: 0; }
+.gs-setup-form .dlg-body { overflow-y: auto; min-height: 0; padding-bottom: 12px; }
+.gs-setup-form .dlg-foot { flex-wrap: wrap; border-top: 1px solid var(--line); }
+.gs-setup-form .dlg-body > * { flex-shrink: 0; }
 .gs-setup-panel { border: 0; padding: 0; margin: 0; min-width: 0; }
 .gs-setup-panel legend { font-size: 18px; font-weight: 600; margin-bottom: 16px; }
 #gsSetupStatus { overflow-wrap: anywhere; }
@@ -11927,6 +11932,7 @@ function gsSetup(id) {
   if (id && (!old || old.canEdit !== true || old.hasJar)) return;
   const form = $('#modalForm'), dlg = $('#modal');
   const state = {step: 0, request: 0, artifact: null, busy: false}; gs.setup = state;
+  form.classList.add('gs-setup-form');
   const valid = () => gs.setup === state && target === node && dlg.open;
   const title = old ? 'Install server' : 'Create Minecraft server';
   form.innerHTML = `<div class="dlg-head"><h3 id="modalTitle">${esc(t(title))}</h3></div><div class="dlg-body stack">
@@ -12033,7 +12039,7 @@ function gsSetup(id) {
     } catch (e) { message(e.message); }
     finally { state.busy = false; if (valid()) update(); }
   };
-  dlg.onclose = () => { state.request++; if (gs.setup === state) gs.setup = null; form.onsubmit = null; form.noValidate = false; form.replaceChildren(); };
+  dlg.onclose = () => { state.request++; if (gs.setup === state) gs.setup = null; form.onsubmit = null; form.noValidate = false; form.classList.remove('gs-setup-form'); form.replaceChildren(); };
   dlg.showModal(); $('#gsCatalogBox').classList.toggle('hidden', f.source.value !== 'download'); update(); f.software.focus();
 }
 

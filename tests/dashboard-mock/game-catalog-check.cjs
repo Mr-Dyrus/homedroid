@@ -79,6 +79,8 @@ fs.mkdirSync(output, { recursive: true });
     for (const width of [390,360]) {
       await page.setViewportSize({width,height:1000});
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth), `wizard overflow ${width}`);
+      const footer = await page.locator('#gsSetupNext').boundingBox();
+      assert.ok(footer && footer.y >= 0 && footer.y + footer.height <= 1000, `setup actions offscreen ${width}`);
     }
     await page.screenshot({path:path.join(output,'setup-review-mobile.png'),fullPage:true});
     await page.locator('#gsSetupNext').click(); await page.locator('#modal').waitFor({state:'hidden'});
