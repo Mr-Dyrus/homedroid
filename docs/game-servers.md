@@ -238,7 +238,7 @@ Completed source checkpoint; pushed separately after Section 1 under the user’
 - No new production dependencies, periodic work, network probes, database/history or server downloads.
   Status polling reads cached observations; existing Supervisor restart/backoff behavior is unchanged.
 - Physical Android/proot, real Paper/Vanilla versions/log variants, game joins and plugin health
-  remain unverified. No new CI build or APK was requested or produced by this section.
+  remain unverified. Local validation did not build/install an APK; subsequent checkpoint pushes invoke GitHub CI, whose status is separate.
 
 ### Section 3 checkpoint — scoped operations and safe queued cancellation
 
@@ -308,3 +308,12 @@ Completed source checkpoint; pushed separately after Section 1 under the user’
   reload, draft preservation, settings-poll preservation, missing-instance recovery), and **94**
   general browser smoke checks passed. Mobile screenshot reviewed. No Gradle/lint/APK/phone claim.
 - Manual device handoff: [first-five-section test checklist](game-servers-test-batch-1.md).
+
+## GitHub CI follow-up
+
+Checkpoint pushes trigger the repository's existing Build workflow. APK assembly succeeded for
+Sections 3 and 4, but their separate Unit tests and lint checks failed. The combined log redirects
+to a host unavailable from this workspace, so the exact failure has not yet been diagnosed.
+A follow-up preserves JUnit/lint reports and emits concise failure annotations without disabling
+or relaxing either gate. Local test success and APK assembly are **not** a passing Gradle/CI result.
+The latest GitHub run must be inspected before calling this batch CI-verified or recommending an APK.

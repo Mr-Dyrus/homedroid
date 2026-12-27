@@ -2,7 +2,9 @@
 
 Status: source checkpoints and automated checks completed; **device checks below are NOT RUN**.
 Use a build of the current `arena/c73f4fdb-homedroid` branch, including Section 5—not the older
-foundation APK. No new APK was produced or installed during this batch. Build/resource/lint and
+foundation APK. No APK was built or installed locally during this batch. Automatic push-triggered GitHub APK jobs
+have produced artifacts, but the separate checks job is failing and must not be presented as green.
+Build/resource/lint and
 phone testing are separate gates from standalone Kotlin compilation and the simulated preview.
 
 ## What this batch includes
@@ -66,3 +68,12 @@ service installer shutdown coordination and transactional runtime rollback remai
 - Screen-off/resource observations (include duration and measurement method):
 
 Attach screenshots/logs to your report rather than committing runtime data, tokens or worlds.
+
+## GitHub CI follow-up
+
+Checkpoint pushes trigger the repository's existing Build workflow. APK assembly succeeded for
+Sections 3 and 4, but their separate Unit tests and lint checks failed. The combined log redirects
+to a host unavailable from this workspace, so the exact failure has not yet been diagnosed.
+A follow-up preserves JUnit/lint reports and emits concise failure annotations without disabling
+or relaxing either gate. Local test success and APK assembly are **not** a passing Gradle/CI result.
+The latest GitHub run must be inspected before calling this batch CI-verified or recommending an APK.

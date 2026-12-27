@@ -34,7 +34,52 @@ jobs:
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
 
       - name: Unit tests and lint
-        run: ./gradlew testDebugUnitTest lintDebug
+        shell: bash
+        run: |
+          set -o pipefail
+          ./gradlew testDebugUnitTest lintDebug 2>&1 | tee "$RUNNER_TEMP/android-checks.log"
+
+      - name: Annotate failed Android checks
+        if: failure()
+        shell: python
+        run: |
+          import glob, os, pathlib, xml.etree.ElementTree as ET
+          def annotation(message):
+              message = str(message)[:3000].replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+              print('::error::' + message)
+          found = 0
+          for path in glob.glob('app/build/test-results/testDebugUnitTest/*.xml') + glob.glob('app/build/reports/lint-results-debug.xml'):
+              try:
+                  root = ET.parse(path).getroot()
+              except (ET.ParseError, OSError):
+                  continue
+              for case in root.iter('testcase'):
+                  for failure in list(case.findall('failure')) + list(case.findall('error')):
+                      if found < 10:
+                          annotation(case.get('classname', '') + '.' + case.get('name', '') + ': ' + (failure.get('message') or failure.text or 'failed'))
+                          found += 1
+              for issue in root.iter('issue'):
+                  if issue.get('severity') in ('Error', 'Fatal') and found < 10:
+                      annotation('Lint ' + issue.get('id', '') + ': ' + issue.get('message', ''))
+                      found += 1
+          if not found:
+              log = pathlib.Path(os.environ['RUNNER_TEMP']) / 'android-checks.log'
+              if log.exists():
+                  lines = log.read_text(errors='replace').splitlines()
+                  for line in lines[-25:]:
+                      annotation(line)
+
+      - name: Preserve Android check reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: android-check-reports
+          if-no-files-found: ignore
+          path: |
+            app/build/reports/tests/testDebugUnitTest/
+            app/build/test-results/testDebugUnitTest/
+            app/build/reports/lint-results-debug.*
+            ${{ runner.temp }}/android-checks.log
 
   apk:
     runs-on: ubuntu-latest
