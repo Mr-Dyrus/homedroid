@@ -8,6 +8,11 @@ data class Spec(
     val command: List<String>,
     val env: Map<String, String> = emptyMap(),
     val workdir: File? = null,
+    /** Opt-in line console; ordinary daemons still have stdin closed. */
+    val interactive: Boolean = false,
+    val stopCommand: String? = null,
+    val stopGraceMs: Long = 0,
+    val restartOnExit: Boolean = true,
 )
 
 /**

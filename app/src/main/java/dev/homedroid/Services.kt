@@ -112,6 +112,9 @@ object Services {
         Ai.spec(ctx)?.let(::add)
         val alpine = Alpine(ctx, p)
         if (alpine.installed) {
+            // Independent managed instances; a bad game registry never prevents SSH or other apps starting.
+            try { addAll(GameServers.get(ctx).specs()) }
+            catch (e: Exception) { Jobs.line("Game server configuration: ${e.message}") }
             val deploys = Deploys(ctx, p)
             for (d in deploys.all()) deploys.spec(d, alpine)?.let(::add)
             val procEnv = alpine.processEnv()

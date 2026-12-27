@@ -544,6 +544,17 @@ and entity density, an optional texture pack with one-tap removal, and uploading
 deleting Paper `.jar` plugins. Paper runs Bukkit, Spigot and Paper `.jar` plugins and world
 datapacks; Forge and Fabric mods need a modded client and are not supported.
 
+### Game Servers (in development)
+
+The new **Game servers** section (also available from the Android Overview) starts the native
+multi-instance Minecraft manager. This first milestone supports independent Paper/Vanilla
+instances, explicit EULA consent, Java runtime installation, trusted runnable-jar uploads,
+per-instance start/stop/restart and console commands. The existing Paper module is unchanged.
+Automatic version downloads, other loaders, mods/modpacks, scoped file management, backups,
+permissions and complete Lodestone Host feature parity are **not implemented yet**. Android
+execution and resource usage still need physical-device validation. See the
+[implementation and parity tracker](docs/game-servers.md) before trying it with important worlds.
+
 ## Workflow automation (n8n)
 
 Install **n8n** on a 64-bit phone to build visual workflows connecting webhooks, APIs and schedules.

@@ -1025,3 +1025,48 @@ test('the Homedroid login of a gated module can be turned off and on; others hav
   assert.equal((await f.request('modules/jellyfin/gate-off', 'POST')).status, 404);
   assert.equal((await f.request('modules/stalwart/gate-off', 'POST')).status, 404, 'the mail server keeps its own login only');
 });
+
+test('game server mock validates independent instances, consent, ports and read access', async t => {
+  const f = await fixture(t);
+  assert.equal((await f.request('game-servers', 'GET', undefined, false)).status, 401);
+  const a = await f.request('game-servers', 'POST', {name: 'Survival', port: 25566});
+  assert.equal(a.status, 200); assert.match(a.data.id, /^mc-[a-f0-9]{32}$/);
+  assert.equal(a.data.acceptEula, false); assert.equal(a.data.autoStart, false); assert.equal(a.data.requested, false);
+  const b = await f.request('game-servers', 'POST', {name: 'Creative', software: 'vanilla', port: 25567});
+  assert.equal(b.status, 200); assert.notEqual(a.data.id, b.data.id);
+  for (const body of [{name:'Duplicate',port:25566},{name:'Reserved',port:8800},{name:'Wrong Java',port:25568,java:21.5},
+    {name:'Wrong consent',port:25568,acceptEula:'true'},{name:'Unsupported',port:25568,software:'forge'},{name:'Injected',port:25568,run:'sh'}]) {
+    assert.equal((await f.request('game-servers','POST',body)).status,400,JSON.stringify(body));
+  }
+  assert.equal((await f.request(`game-servers/${a.data.id}`,'PUT',{port:25567})).status,400);
+  assert.equal((await f.request(`game-servers/${a.data.id}/console`,'POST',{command:'list'})).status,409);
+  const page = await fetch(f.base+'/game-servers'); assert.equal(page.status,200);
+  assert.match(await page.text(),/Independent Minecraft servers/);
+});
+test('game server mock exercises provision, lifecycle and bounded single-line console per instance', async t => {
+  const f = await fixture(t);
+  const {data:a} = await f.request('game-servers','POST',{name:'A',port:25566,acceptEula:true});
+  const {data:b} = await f.request('game-servers','POST',{name:'B',port:25567});
+  assert.equal((await f.request(`game-servers/${a.id}/start`,'POST',{})).status,200);
+  let data = await f.waitFor('game-servers',s=>!s.pending);
+  assert.equal(data.instances[0].state,'stopped'); assert.match(data.job.error,/EULA|jar|Java/);
+  assert.equal((await f.upload(`game-servers/${a.id}/jar`,Buffer.from('not a jar'))).status,400);
+  assert.equal((await f.upload(`game-servers/${a.id}/jar`,Buffer.from('PK\x03\x04Main-Class: Demo'))).status,200);
+  assert.equal((await f.request('game-servers/runtime','POST',{java:21})).status,200);
+  assert.equal((await f.request('game-servers','POST',{name:'Busy',port:25568})).status,409);
+  await f.waitFor('game-servers',s=>!s.pending);
+  assert.equal((await f.request(`game-servers/${a.id}/start`,'POST',{})).status,200);
+  data = await f.waitFor('game-servers',s=>!s.pending);
+  assert.equal(data.instances[0].state,'running'); assert.equal(data.instances[1].state,'stopped');
+  assert.equal((await f.request(`game-servers/${a.id}`,'PUT',{memoryMb:2048})).status,409);
+  assert.equal((await f.upload(`game-servers/${a.id}/jar`,Buffer.from('PK\x03\x04Main-Class: Demo'))).status,409);
+  assert.equal((await f.request(`game-servers/${a.id}/console`,'POST',{command:'say hello\nstop'})).status,400);
+  assert.equal((await f.request(`game-servers/${a.id}/console`,'POST',{command:'say hello'})).status,200);
+  assert.match((await f.request(`game-servers/${a.id}/console`)).data.lines.join('\n'),/say hello/);
+  assert.deepEqual((await f.request(`game-servers/${b.id}/console`)).data.lines,[]);
+  await f.request(`game-servers/${a.id}/stop`,'POST',{}); await f.waitFor('game-servers',s=>!s.pending);
+  assert.equal((await f.request(`game-servers/${a.id}`,'DELETE')).status,400);
+  assert.equal((await f.request(`game-servers/${a.id}?confirm=${a.id}`,'DELETE')).status,200);
+  assert.equal((await f.request(`game-servers/${a.id}/console`)).status,404);
+  assert.equal((await f.request('game-servers')).data.instances[0].id,b.id);
+});

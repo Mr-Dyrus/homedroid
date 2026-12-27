@@ -28,6 +28,17 @@ object SupervisorTestHelper {
             Thread.sleep(150)
             System.exit(3)
         }
+        if (mode == "console") {
+            println("READY pid=${ProcessHandle.current().pid()} tag=$tag")
+            System.out.flush()
+            val input = System.`in`.bufferedReader()
+            while (true) {
+                val line = input.readLine() ?: break
+                println("COMMAND $line"); System.out.flush()
+                if (line == "stop") { println("WORLD SAVED"); System.out.flush(); return }
+            }
+            return
+        }
         if (mode == "stubborn") {
             Runtime.getRuntime().addShutdownHook(Thread {
                 try {
@@ -125,6 +136,62 @@ class SupervisorTest {
             waitTimeoutMs = waitTimeoutMs,
             waitPollMs = 20L,
         ).also { created += it }
+    }
+
+    @Test fun interactiveServerSavesOnStopWithoutRestartingSibling() {
+        val game = helperSpec("game", mode = "console").copy(interactive = true, stopCommand = "stop", stopGraceMs = 2000)
+        val sv = newSupervisor(listOf(game, helperSpec("other"))).also { it.start() }
+        val d = daemon(sv, "game")
+        val gamePid = awaitReadyPid(d); val otherPid = awaitReadyPid(daemon(sv, "other"))
+        assertTrue(d.sendCommand("say hello"))
+        assertFalse(d.sendCommand("say hello\nstop"))
+        val deadline = System.nanoTime() + 3_000_000_000L
+        while (!d.log.tail(20).contains("COMMAND say hello") && System.nanoTime() < deadline) Thread.sleep(10)
+        sv.remove(listOf("game"))
+        awaitDead(gamePid)
+        assertTrue(d.log.tail(20).contains("COMMAND say hello"))
+        assertTrue(d.log.tail(20).contains("WORLD SAVED"))
+        assertEquals(otherPid, awaitReadyPid(daemon(sv, "other")))
+        assertTrue(isAlive(otherPid))
+    }
+
+    @Test fun consoleWritesAreBoundedAndNonBlockingForChildThatDoesNotRead() {
+        val game = helperSpec("blocked-input").copy(interactive = true)
+        val sv = newSupervisor(listOf(game)).also { it.start() }
+        val d = daemon(sv, game.name); awaitReadyPid(d)
+        val begin = System.nanoTime(); var refused = false
+        repeat(500) { if (!d.sendCommand("x".repeat(2048))) refused = true }
+        assertTrue("full console queue must reject work", refused)
+        assertTrue("HTTP-facing enqueue must not wait on a child pipe", (System.nanoTime() - begin) < 2_000_000_000L)
+    }
+
+    @Test fun nonRestartingProcessStopsAfterUnexpectedExit() {
+        val game = helperSpec("no-restart", mode = "exit3").copy(restartOnExit = false)
+        val sv = newSupervisor(listOf(game)).also { it.start() }
+        val d = daemon(sv, game.name); val pid = awaitReadyPid(d); awaitDead(pid)
+        val deadline = System.nanoTime() + 3_000_000_000L
+        while (d.state != Supervisor.State.STOPPED && System.nanoTime() < deadline) Thread.sleep(10)
+        assertEquals(Supervisor.State.STOPPED, d.state); assertEquals(0, d.restarts)
+    }
+
+    @Test fun cleanInteractiveExitDoesNotRestartEvenWhenCrashRestartsAreEnabled() {
+        val game = helperSpec("clean-console", mode = "console").copy(interactive = true, restartOnExit = true)
+        val sv = newSupervisor(listOf(game)).also { it.start() }
+        val d = daemon(sv, game.name); val pid = awaitReadyPid(d)
+        assertTrue(d.sendCommand("stop")); awaitDead(pid)
+        val deadline = System.nanoTime() + 3_000_000_000L
+        while (d.state != Supervisor.State.STOPPED && System.nanoTime() < deadline) Thread.sleep(10)
+        assertEquals(Supervisor.State.STOPPED, d.state); assertEquals(0, d.restarts)
+    }
+
+    @Test fun unresponsiveInteractiveServerIsKilledAfterItsBoundedSaveDeadline() {
+        val game = helperSpec("ignores-stop").copy(interactive = true, stopCommand = "stop", stopGraceMs = 150)
+        val sv = newSupervisor(listOf(game), graceMs = 50).also { it.start() }
+        val d = daemon(sv, game.name); val pid = awaitReadyPid(d)
+        val begin = System.nanoTime()
+        sv.remove(listOf(game.name)); awaitDead(pid)
+        assertTrue((System.nanoTime() - begin) < 3_000_000_000L)
+        assertFalse(d.sendCommand("say too late")); assertTrue(sv.daemons.isEmpty())
     }
 
     @Test fun stoppingWritesTheBufferedTailOfTheLog() {

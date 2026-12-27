@@ -684,4 +684,6 @@
     <string name="battery_guard_not_charging_title">Зарядка не возобновилась</string>
     <string name="battery_guard_not_charging_body">Защита батареи попросила розетку включиться %1$d мин назад, но телефон всё ещё не заряжается (%2$d%%). Проверьте, отвечает ли розетка и есть ли питание у зарядного устройства.</string>
     <string name="settings_language_ukrainian">Українська</string>
+    <string name="home_game_servers">Игровые серверы</string>
+    <string name="home_game_servers_body">Размещайте серверы Minecraft и управляйте ими</string>
 </resources>

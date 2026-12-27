@@ -678,4 +678,6 @@
     <string name="battery_guard_not_charging_title">Charging hasn\'t resumed</string>
     <string name="battery_guard_not_charging_body">Battery guard asked the plug to switch on %1$d minutes ago and the phone still isn\'t charging (%2$d%%). Check that the plug answers and the charger has power.</string>
     <string name="settings_language_ukrainian">Українська</string>
+    <string name="home_game_servers">Game servers</string>
+    <string name="home_game_servers_body">Host and manage Minecraft servers</string>
 </resources>

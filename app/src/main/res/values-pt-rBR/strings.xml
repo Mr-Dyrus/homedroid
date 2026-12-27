@@ -669,4 +669,6 @@
     <string name="battery_guard_not_charging_title">O carregamento não voltou</string>
     <string name="battery_guard_not_charging_body">A Proteção da bateria pediu para a tomada ligar há %1$d minutos e o celular ainda não está carregando (%2$d%%). Verifique se a tomada responde e se o carregador tem energia.</string>
     <string name="settings_language_ukrainian">Українська</string>
+    <string name="home_game_servers">Servidores de jogos</string>
+    <string name="home_game_servers_body">Hospede e gerencie servidores Minecraft</string>
 </resources>

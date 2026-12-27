@@ -9,7 +9,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const base = process.env.MOCK_URL || 'http://127.0.0.1:8787';
 const output = path.resolve(process.env.SMOKE_OUTPUT || '.tools/ui-qa/screens');
-const pages = ['overview', 'modules', 'deploys', 'mail', 'files', 'databases', 'documents', 'network', 'wol', 'ir', 'domains', 'request-logs', 'ddns', 'firewall', 'port-forwarding', 'repeater', 'camera', 'cameras', 'cluster', 'desktop', 'battery', 'backups', 'ai', 'mcp', 'ssh', 'root', 'settings'];
+const pages = ['overview', 'game-servers', 'modules', 'deploys', 'mail', 'files', 'databases', 'documents', 'network', 'wol', 'ir', 'domains', 'request-logs', 'ddns', 'firewall', 'port-forwarding', 'repeater', 'camera', 'cameras', 'cluster', 'desktop', 'battery', 'backups', 'ai', 'mcp', 'ssh', 'root', 'settings'];
 
 (async () => {
   fs.mkdirSync(output, {recursive: true});

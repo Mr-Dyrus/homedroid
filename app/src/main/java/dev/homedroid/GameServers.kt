@@ -1,0 +1,169 @@
+package dev.homedroid
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.IOException
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
+
+/** Native manager: one registry, independent directories and existing Supervisor daemons. */
+class GameServers private constructor(private val ctx: Context) {
+    private val paths = Paths(ctx)
+    private val store = GameServersCore.Store(File(paths.root, "game-servers"))
+    private val alpine = Alpine(ctx, paths)
+    private var wanted: MutableSet<String>? = null
+    private var pending: String? = null
+    /** A new Android foreground-service session starts only opted-in instances. */
+    @Synchronized fun beginSession() { wanted = store.all().filter { it.autoStart }.map { it.id }.toMutableSet() }
+    private fun requested(): MutableSet<String> = wanted ?: store.all().filter { it.autoStart }.map { it.id }.toMutableSet().also { wanted = it }
+    private fun instance(id: String): GameServersCore.Instance {
+        GameServersCore.checkId(id)
+        return store.all().firstOrNull { it.id == id } ?: throw Missing()
+    }
+    private class Missing : IllegalArgumentException("No such game server")
+    private class Conflict(message: String) : IllegalStateException(message)
+    private fun available() { if (pending != null) throw Conflict("A game server operation is already queued or running") }
+    private fun daemon(i: GameServersCore.Instance) = ServerService.supervisor?.daemons?.firstOrNull { it.spec.name == i.service }
+    private fun stopped(i: GameServersCore.Instance) {
+        if (i.id in requested() || daemon(i)?.isAlive() == true) throw Conflict("Stop this server before changing its files or settings")
+    }
+    private fun reserved(): Set<Int> {
+        val cfg = Config(ctx)
+        return PortForwardCore.BUILTIN_PORTS + setOf(cfg.dashboardPort, cfg.sshPort, cfg.webPort, Terminal.port(cfg.sshPort), ClusterState.PORT) +
+            Apps(ctx, paths).installed().flatMap { listOfNotNull(it.port, it.gate?.internalPort) } +
+            File(paths.root, "port-forwards.json").let { if (it.exists()) PortForwardCore.load(it.readText()).map { rule -> rule.listenPort } else emptyList() }
+    }
+    private fun javaReady(major: Int) = File(alpine.root, "usr/lib/jvm/java-$major-openjdk/bin/java").isFile
+    private fun row(i: GameServersCore.Instance): JSONObject {
+        val d = daemon(i)
+        return i.json().put("hasJar", store.jar(i.id).isFile).put("javaReady", javaReady(i.java))
+            .put("requested", i.id in requested()).put("state", d?.state?.name?.lowercase() ?: "stopped")
+    }
+    @Synchronized fun ports(): Set<Int> = store.all().map { it.port }.toSet()
+    @Synchronized fun specs(): List<Spec> = store.all().filter { it.id in requested() && it.acceptEula && store.jar(it.id).isFile && javaReady(it.java) }.map { i ->
+        // The bind destination must exist even when Java was installed by a different module.
+        val mount = File(alpine.root, "srv/game")
+        check(mount.isDirectory || mount.mkdirs()) { "Cannot prepare the game server mount" }
+        Spec(i.service, alpine.daemonCommand(i.service, GameServersCore.argv(i), binds = listOf(store.dir(i.id).path to "/srv/game"), workdir = "/srv/game"),
+            alpine.processEnv(), interactive = true, stopCommand = "stop", stopGraceMs = 30_000, restartOnExit = i.restartOnCrash)
+    }
+    fun handle(r: Request, seg: List<String>): Response = try {
+        when {
+            seg.isEmpty() && r.method == "GET" -> synchronized(this) {
+                Response.json(JSONObject().put("schema", 1).put("address", Device.dashboardIpv4(ctx) ?: JSONObject.NULL).put("instances", JSONArray(store.all().map(::row)))
+                    .put("pending", pending ?: JSONObject.NULL).put("job", JSONObject().put("running", Jobs.running).put("title", Jobs.title ?: "").put("error", Jobs.error ?: JSONObject.NULL)))
+            }
+            seg.isEmpty() && r.method == "POST" -> synchronized(this) {
+                available()
+                val all = store.all()
+                requested() // Capture boot autostart before adding a new, not-yet-provisioned instance.
+                val i = GameServersCore.create(r.json(8192), all, reserved())
+                store.prepare(i); store.save(all + i)
+                Response.json(row(i))
+            }
+            seg == listOf("runtime") && r.method == "POST" -> {
+                val body = r.json(1024)
+                val value = body.opt("java")
+                require(body.length() == 1 && value is Number && value.toDouble() == value.toInt().toDouble()) { "Choose Java 17, 21 or 25" }
+                val major = value.toInt()
+                require(major in setOf(17, 21, 25)) { "Choose Java 17, 21 or 25" }
+                queue("Install Java $major") {
+                    alpine.ensure(Jobs::line)
+                    check(alpine.run("apk add --no-cache openjdk$major-jre-headless ca-certificates", Jobs::line) == 0) { "Java installation failed" }
+                    check(javaReady(major)) { "Java executable was not installed" }
+                }
+            }
+            seg.size == 1 && r.method == "PUT" -> synchronized(this) {
+                available(); val old = instance(seg[0]); stopped(old)
+                val body = old.json().apply { remove("id"); remove("game") }
+                val patch = r.json(8192)
+                patch.keys().forEach { key -> body.put(key, patch.get(key)) }
+                val next = GameServersCore.parse(body, old.id, store.all(), reserved())
+                store.prepare(next); store.save(store.all().map { if (it.id == next.id) next else it })
+                Response.json(row(next))
+            }
+            seg.size == 1 && r.method == "DELETE" -> synchronized(this) {
+                available(); val i = instance(seg[0]); stopped(i)
+                require(r.query["confirm"] == i.id) { "Confirm the instance ID" }
+                // Retain files, including the world. Destructive deletion/import comes with the recovery milestone.
+                store.save(store.all().filterNot { it.id == i.id }); requested().remove(i.id)
+                Response.ok()
+            }
+            seg.size == 2 && seg[1] == "jar" && r.method == "POST" -> upload(r, seg[0])
+            seg.size == 2 && seg[1] == "console" && r.method == "GET" -> synchronized(this) {
+                val i = instance(seg[0])
+                val lines = daemon(i)?.log?.tail(200) ?: if (LogStore.memoryOnly) emptyList() else LogRing.lastLines(File(paths.logs, "${i.service}.log"), 200)
+                Response.json(JSONObject().put("lines", JSONArray(lines)))
+            }
+            seg.size == 2 && seg[1] == "console" && r.method == "POST" -> synchronized(this) {
+                val i = instance(seg[0]); val line = GameServersCore.command(r.json(8192).getString("command"))
+                if (daemon(i)?.sendCommand(line) != true) throw Conflict("The server console is not running")
+                Response.ok()
+            }
+            seg.size == 2 && seg[1] in setOf("start", "stop", "restart") && r.method == "POST" -> {
+                val id = seg[0]; val action = seg[1]
+                synchronized(this) { instance(id) }
+                queue("$action Minecraft server") {
+                    val i = synchronized(this) {
+                        val current = instance(id)
+                        if (action != "stop") {
+                            check(current.acceptEula) { "Accept the Minecraft EULA first" }
+                            check(store.jar(id).isFile) { "Upload a runnable server jar first" }
+                            check(javaReady(current.java)) { "Install Java ${current.java} first" }
+                            check(current.port !in reserved()) { "The game port conflicts with another Homedroid service" }
+                            val otherRunning = daemon(current)?.isAlive() == true
+                            if (!otherRunning) ServerSocket().use { it.reuseAddress = false; it.bind(InetSocketAddress(current.port)) }
+                            store.prepare(current)
+                            requested().add(id)
+                        } else requested().remove(id)
+                        current
+                    }
+                    ServerService.reconcileGameServers(if (action == "restart" || action == "start") setOf(i.service) else emptySet())
+                }
+            }
+            else -> Response.error(404, "No such game server endpoint")
+        }
+    } catch (e: Missing) { Response.error(404, e.message!!) }
+      catch (e: Conflict) { Response.error(409, e.message!!) }
+      catch (e: IllegalArgumentException) { Response.error(400, e.message ?: "Invalid game server request") }
+      catch (e: org.json.JSONException) { Response.error(400, "Invalid game server request") }
+      catch (e: IOException) { Response.error(500, e.message ?: "Game server storage failed") }
+
+    private fun queue(title: String, work: () -> Unit): Response = synchronized(this) {
+        available(); pending = title
+        val submitted = ServerService.submitJob {
+            Jobs.begin(title)
+            var error: String? = null
+            try { work() } catch (e: Exception) { error = e.message ?: "Game server operation failed" }
+            finally { Jobs.finish(error); synchronized(this) { pending = null } }
+        }
+        if (submitted == null) { pending = null; throw Conflict("Start Homedroid before managing game servers") }
+        Response.json(JSONObject().put("queued", true))
+    }
+    private fun upload(r: Request, id: String): Response {
+        if (r.length !in 1..GameServersCore.MAX_JAR) return Response.error(413, "Server jars must be between 1 byte and 256 MB")
+        val dir = synchronized(this) {
+            available(); val i = instance(id); stopped(i)
+            if (paths.root.usableSpace < r.length + (128L shl 20)) return Response.error(507, "Not enough free space")
+            pending = "Upload server jar"; store.dir(id)
+        }
+        var temp: File? = null
+        try {
+            temp = File.createTempFile(".server-", ".part", dir)
+            val complete = temp.outputStream().use { out -> val ok = r.bodyTo(out); out.fd.sync(); ok }
+            require(complete && temp.length() == r.length) { "The upload was cut off" }
+            GameServersCore.checkJar(temp)
+            synchronized(this) { Files.move(temp.toPath(), store.jar(id).toPath(), ATOMIC_MOVE, REPLACE_EXISTING) }
+            return Response.ok()
+        } finally { temp?.delete(); synchronized(this) { pending = null } }
+    }
+    companion object {
+        @Volatile private var shared: GameServers? = null
+        fun get(ctx: Context): GameServers = shared ?: synchronized(this) { shared ?: GameServers(ctx.applicationContext).also { shared = it } }
+    }
+}

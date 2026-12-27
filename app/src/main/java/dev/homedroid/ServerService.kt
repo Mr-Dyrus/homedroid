@@ -165,6 +165,12 @@ class ServerService : Service() {
         fun submitJob(block: () -> Unit): java.util.concurrent.Future<*>? =
             current?.installer?.let { try { it.submit(block) } catch (_: java.util.concurrent.RejectedExecutionException) { null } }
 
+        /** Called only by a queued game job: serialize process changes on the existing worker. */
+        fun reconcileGameServers(forceRestart: Set<String> = emptySet()) {
+            val service = current ?: throw IOException("Homedroid is stopping")
+            service.reconcileSync(forceRestart)
+        }
+
         /** Queues a deploy of [id] whose error (or null) can be waited for; null if the service is off. */
         fun deployJob(id: String): java.util.concurrent.Future<String?>? = current?.let { s ->
             try { s.installer.submit<String?> { s.runDeployJob(id, true) } } catch (_: java.util.concurrent.RejectedExecutionException) { null }
@@ -221,6 +227,8 @@ class ServerService : Service() {
         // keeps logs in memory only; set that before anything logs.
         LogStore.setMemoryOnly(Config(this).memoryOnlyLogs)
         Jobs.log.persistTo(java.io.File(Paths(this).logs, "jobs.log"))
+        try { GameServers.get(this).beginSession() }
+        catch (e: Exception) { Jobs.line("Game server configuration: ${e.message}") }
         startInForeground()
         // Dock mode's "open when charging" listens for the charger while the server runs.
         DockLauncher.register(this)

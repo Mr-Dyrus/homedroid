@@ -1,0 +1,153 @@
+'use strict';
+// Synthetic native game-instance API. Never executes or persists uploaded code.
+const crypto = require('node:crypto');
+const ID = /^mc-[a-f0-9]{32}$/;
+const fields = ['name', 'software', 'port', 'memoryMb', 'java', 'acceptEula', 'autoStart', 'restartOnCrash'];
+function state(p) {
+  return (p.gameServers ||= { instances: [], java: new Set(), logs: {}, pending: null });
+}
+function validate(body, id, state, fail) {
+  if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some((k) => !fields.includes(k)))
+    fail(400, 'Unknown game server setting');
+  const v = {
+    software: 'paper',
+    port: 25565,
+    memoryMb: 1024,
+    java: 21,
+    acceptEula: false,
+    autoStart: false,
+    restartOnCrash: false,
+    ...body,
+  };
+  if (typeof v.name !== 'string' || !v.name.trim() || v.name.trim().length > 80 || /[\x00-\x1f\x7f-\x9f]/.test(v.name))
+    fail(400, 'Invalid server name');
+  v.name = v.name.trim();
+  if (!['paper', 'vanilla'].includes(v.software)) fail(400, 'Unsupported server software');
+  for (const [k, min, max] of [
+    ['port', 1024, 65535],
+    ['memoryMb', 256, 16384],
+    ['java', 17, 25],
+  ])
+    if (!Number.isInteger(v[k]) || v[k] < min || v[k] > max) fail(400, `Invalid ${k}`);
+  if (![17, 21, 25].includes(v.java)) fail(400, 'Choose Java 17, 21 or 25');
+  if ([8800, 8022, 8080, 25565].includes(v.port) || state.instances.some((i) => i.id !== id && i.port === v.port))
+    fail(400, 'Port is reserved or assigned to another server');
+  for (const k of ['acceptEula', 'autoStart', 'restartOnCrash'])
+    if (typeof v[k] !== 'boolean') fail(400, `Invalid ${k}`);
+  return v;
+}
+function handle(p, method, seg, b, raw, query, fail, later) {
+  const s = state(p),
+    row = (i) => ({ ...i, javaReady: s.java.has(i.java) });
+  const idle = () => {
+    if (s.pending) fail(409, 'A game server operation is already queued or running');
+  };
+  const stopped = (i) => {
+    if (i.requested || i.state !== 'stopped') fail(409, 'Stop this server first');
+  };
+  const queued = (title, fn) => {
+    idle();
+    s.pending = title;
+    later(() => {
+      try {
+        fn();
+        s.error = null;
+      } catch (e) {
+        s.error = e.message;
+      } finally {
+        s.pending = null;
+      }
+    }, 40);
+    return { queued: true };
+  };
+  if (!seg.length) {
+    if (method === 'GET')
+      return {
+        schema: 1,
+        address: p.ips?.[0] || '192.168.1.50',
+        instances: s.instances.map(row),
+        pending: s.pending,
+        job: { running: !!s.pending, title: s.pending || '', error: s.error || null },
+      };
+    if (method === 'POST') {
+      idle();
+      if (s.instances.length >= 32) fail(400, 'Too many game servers');
+      const id = 'mc-' + crypto.randomBytes(16).toString('hex');
+      const i = {
+        id,
+        game: 'minecraft',
+        ...validate(b, id, s, fail),
+        state: 'stopped',
+        requested: false,
+        hasJar: false,
+      };
+      s.instances.push(i);
+      s.logs[id] = [];
+      return row(i);
+    }
+  }
+  if (seg.join('/') === 'runtime' && method === 'POST') {
+    if (!Number.isInteger(b.java) || ![17, 21, 25].includes(b.java)) fail(400, 'Choose Java 17, 21 or 25');
+    return queued('Install Java', () => s.java.add(b.java));
+  }
+  if (!ID.test(seg[0] || '')) fail(400, 'Invalid game server ID');
+  const i = s.instances.find((i) => i.id === seg[0]);
+  if (!i) fail(404, 'No such game server');
+  if (seg.length === 1 && method === 'PUT') {
+    idle();
+    stopped(i);
+    const settings = Object.fromEntries(fields.map((k) => [k, i[k]]));
+    Object.assign(i, validate({ ...settings, ...b }, i.id, s, fail));
+    return row(i);
+  }
+  if (seg.length === 1 && method === 'DELETE') {
+    idle();
+    stopped(i);
+    if (query.get('confirm') !== i.id) fail(400, 'Confirm the instance ID');
+    s.instances = s.instances.filter((x) => x !== i);
+    return { ok: true };
+  }
+  if (seg.length === 2 && seg[1] === 'jar' && method === 'POST') {
+    idle();
+    stopped(i);
+    // The real backend checks ZipFile + a bounded manifest; this mock only recognizes a test marker.
+    if (
+      !raw ||
+      raw.length < 2 ||
+      raw.length > 256 * 1024 * 1024 ||
+      raw.readUInt16LE(0) !== 0x4b50 ||
+      !raw.includes(Buffer.from('Main-Class:'))
+    )
+      fail(400, 'Upload a runnable server jar with a Main-Class');
+    i.hasJar = true;
+    return { ok: true };
+  }
+  if (seg.length === 2 && seg[1] === 'console') {
+    if (method === 'GET') return { lines: s.logs[i.id] };
+    if (method === 'POST') {
+      if (
+        typeof b.command !== 'string' ||
+        !b.command.trim() ||
+        b.command.length > 2048 ||
+        /[\x00-\x1f\x7f-\x9f]/.test(b.command)
+      )
+        fail(400, 'Invalid console command');
+      if (i.state !== 'running') fail(409, 'The server console is not running');
+      s.logs[i.id].push('> ' + b.command.replace(/^\//, ''));
+      s.logs[i.id] = s.logs[i.id].slice(-200);
+      return { ok: true };
+    }
+  }
+  if (seg.length === 2 && ['start', 'stop', 'restart'].includes(seg[1]) && method === 'POST')
+    return queued(seg[1] + ' Minecraft server', () => {
+      if (seg[1] !== 'stop' && (!i.acceptEula || !i.hasJar || !s.java.has(i.java)))
+        throw new Error('Accept the EULA, upload a jar and install Java first');
+      i.requested = seg[1] !== 'stop';
+      i.state = i.requested ? 'running' : 'stopped';
+      s.logs[i.id].push(
+        i.requested ? 'Demo server process started (no real Minecraft process).' : 'Saving world; demo server stopped.',
+      );
+    });
+  fail(404, 'No such game server endpoint');
+}
+module.exports = { handle };

@@ -1271,6 +1271,12 @@ html[data-shadow="flat"] .card, html[data-shadow="flat"] .wcard.boxed { box-shad
 /* Keep OLED and high-contrast surfaces free of decorative rims. */
 html:is([data-skin="oled"], [data-skin^="contrast-"]) { --rim: transparent; }
 /* ===== end Smoked material system ===== */
+/* Game instance controls must wrap inside their own card, including at large text sizes. */
+[data-view="game-servers"] .page-head { flex-wrap: wrap; }
+[data-view="game-servers"] .page-head > .grow { flex: 1 1 260px; }
+#gsList .row, #gsCommandForm { flex-wrap: wrap; }
+#gsList input[type="file"] { min-width: 0; max-width: 100%; width: 100%; }
+#gsList .btn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 </style>
 </head>
 <body>
@@ -1376,6 +1382,7 @@ html:is([data-skin="oled"], [data-skin^="contrast-"]) { --rim: transparent; }
       </div></div>
       <div class="ng" data-group="apps"><div class="nav-group" id="ng-apps">Apps &amp; Services</div><div class="ng-items" role="group" aria-labelledby="ng-apps">
         <a title="Modules" href="#modules" data-tab="modules"><svg class="i"><use href="#i-modules"/></svg><span class="nav-label">Modules</span><span class="count hidden" data-jobdot title="A job is running"></span></a>
+        <a title="Game servers" href="#game-servers" data-tab="game-servers"><svg class="i"><use href="#i-modules"/></svg><span class="nav-label">Game servers</span></a>
         <a title="Deployments" href="#deploys" data-tab="deploys"><svg class="i"><use href="#i-deploy"/></svg><span class="nav-label">Deployments</span></a>
         <a title="Mail" href="#mail" data-tab="mail"><svg class="i"><use href="#i-mail"/></svg><span class="nav-label">Mail</span></a>
         <!-- Pipelines live inside each deployment (Deployments, Pipelines tab); a top-level slot stays free: href="#pipelines" data-tab="pipelines" -->
@@ -1830,6 +1837,16 @@ html:is([data-skin="oled"], [data-skin^="contrast-"]) { --rim: transparent; }
       <div class="dox"><aside class="card" id="doxCols"><div class="pad"><div class="skeleton" style="width:70%"></div></div></aside><div id="doxMain"></div></div>
     </section>
 
+    <section data-view="game-servers" class="hidden">
+      <div class="page-head"><div class="grow"><h1>Game servers</h1><div class="sub">Independent Minecraft servers hosted on this phone.</div></div><button id="gsCreate" class="btn primary" data-act="gsCreate">Create Minecraft server</button></div>
+      <div class="notice info" style="margin-bottom:16px">First milestone: Paper and Vanilla with uploaded server jars. Automatic downloads, other loaders, backups and Lodestone feature parity are still in development.</div>
+      <div id="gsJob"></div><div id="gsPending" class="hint" role="status"></div>
+      <div class="grid" id="gsList"></div>
+      <div class="card pad stack hidden" id="gsConsoleBox" style="margin-top:16px"><h2>Server console</h2><b id="gsConsoleName" translate="no"></b>
+        <pre id="gsConsole" translate="no" dir="ltr" style="max-height:360px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere"></pre>
+        <form id="gsCommandForm" class="row wrap"><label class="field grow">Console command<input id="gsCommand" required maxlength="2048" autocomplete="off" spellcheck="false" translate="no"></label><button id="gsSend" class="btn" type="submit">Send</button></form></div>
+    </section>
+
     <section data-view="domains" class="hidden">
       <div class="page-head"><div class="grow"><h1>Domains</h1><div class="sub">Serve your own domain names from this phone: each name points at a deployment, an app, a folder or a port.</div></div>
         <button class="btn primary" data-act="domEdit"><svg class="i"><use href="#i-plus"/></svg>Add a domain</button></div>
@@ -2032,6 +2049,39 @@ html:is([data-skin="oled"], [data-skin^="contrast-"]) { --rim: transparent; }
 const DASH_LOCALES = ['pt-BR', 'ar', 'ru', 'de'];
 const DASH_ROWS = [
 // ---- rows begin
+  ["Game servers", "Servidores de jogos", "خوادم الألعاب", "Игровые серверы", "Spielserver"],
+  ["Independent Minecraft servers hosted on this phone.", "Servidores Minecraft independentes hospedados neste celular.", "خوادم Minecraft مستقلة مستضافة على هذا الهاتف.", "Независимые серверы Minecraft на этом телефоне.", "Unabhängige Minecraft-Server auf diesem Handy."],
+  ["Create Minecraft server", "Criar servidor Minecraft", "إنشاء خادم Minecraft", "Создать сервер Minecraft", "Minecraft-Server erstellen"],
+  ["Minecraft server settings", "Configurações do servidor Minecraft", "إعدادات خادم Minecraft", "Настройки сервера Minecraft", "Minecraft-Servereinstellungen"],
+  ["First milestone: Paper and Vanilla with uploaded server jars. Automatic downloads, other loaders, backups and Lodestone feature parity are still in development.", "Primeira etapa: Paper e Vanilla com arquivos jar enviados. Downloads automáticos, outros carregadores, backups e paridade com Lodestone ainda estão em desenvolvimento.", "المرحلة الأولى: Paper وVanilla بملفات jar مرفوعة. التنزيل التلقائي والمحمّلات الأخرى والنسخ الاحتياطي والتكافؤ مع Lodestone قيد التطوير.", "Первый этап: Paper и Vanilla с загрузкой jar-файлов. Автозагрузка, другие загрузчики, резервные копии и полный набор функций Lodestone ещё в разработке.", "Erster Meilenstein: Paper und Vanilla mit hochgeladenen JAR-Dateien. Automatische Downloads, weitere Loader, Backups und Lodestone-Funktionsumfang sind noch in Entwicklung."],
+  ["No game servers yet. Create a Minecraft server to begin.", "Ainda não há servidores de jogos. Crie um servidor Minecraft para começar.", "لا توجد خوادم ألعاب بعد. أنشئ خادم Minecraft للبدء.", "Игровых серверов пока нет. Создайте сервер Minecraft.", "Noch keine Spielserver. Erstelle einen Minecraft-Server."],
+  ["Accept the Minecraft EULA in server settings before starting.", "Aceite o EULA do Minecraft nas configurações antes de iniciar.", "اقبل اتفاقية Minecraft في إعدادات الخادم قبل التشغيل.", "Примите EULA Minecraft в настройках перед запуском.", "Akzeptiere vor dem Start die Minecraft-EULA in den Servereinstellungen."],
+  ["Upload a runnable server jar to this instance.", "Envie um jar executável de servidor para esta instância.", "ارفع ملف jar قابلًا للتشغيل لهذا الخادم.", "Загрузите исполняемый jar-файл сервера в этот экземпляр.", "Lade eine ausführbare Server-JAR für diese Instanz hoch."],
+  ["Java installed", "Java instalado", "Java مثبت", "Java установлена", "Java installiert"],
+  ["Install Java", "Instalar Java", "تثبيت Java", "Установить Java", "Java installieren"],
+  ["Server jar", "Jar do servidor", "ملف jar للخادم", "Jar-файл сервера", "Server-JAR"],
+  ["Remove from list", "Remover da lista", "إزالة من القائمة", "Убрать из списка", "Aus Liste entfernen"],
+  ["A game server operation is queued or running.", "Uma operação de servidor de jogos está na fila ou em andamento.", "هناك عملية لخادم ألعاب في الانتظار أو قيد التنفيذ.", "Операция игрового сервера в очереди или выполняется.", "Ein Spielserver-Vorgang wartet oder wird ausgeführt."],
+  ["Server software", "Software do servidor", "برنامج الخادم", "Серверное ПО", "Serversoftware"],
+  ["Game port", "Porta do jogo", "منفذ اللعبة", "Порт игры", "Spielport"],
+  ["Memory limit (MB)", "Limite de memória (MB)", "حد الذاكرة (MB)", "Лимит памяти (МБ)", "Speicherlimit (MB)"],
+  ["Java version", "Versão do Java", "إصدار Java", "Версия Java", "Java-Version"],
+  ["Start with Homedroid", "Iniciar com o Homedroid", "التشغيل مع Homedroid", "Запускать с Homedroid", "Mit Homedroid starten"],
+  ["Restart after a crash", "Reiniciar após falha", "إعادة التشغيل بعد التعطل", "Перезапускать после сбоя", "Nach Absturz neu starten"],
+  ["I accept the Minecraft EULA", "Aceito o EULA do Minecraft", "أوافق على اتفاقية Minecraft", "Я принимаю EULA Minecraft", "Ich akzeptiere die Minecraft-EULA"],
+  ["Read the Minecraft EULA", "Ler o EULA do Minecraft", "قراءة اتفاقية Minecraft", "Прочитать EULA Minecraft", "Minecraft-EULA lesen"],
+  ["Server jars execute code with Homedroid's access. Upload only software you trust. proot is not a security sandbox.", "Arquivos jar executam código com o acesso do Homedroid. Envie apenas software confiável. proot não é uma sandbox de segurança.", "تُشغّل ملفات jar تعليمات بصلاحيات Homedroid. ارفع البرامج الموثوقة فقط. proot ليس بيئة عزل أمني.", "Jar-файлы выполняют код с доступом Homedroid. Загружайте только доверенное ПО. proot не является защитной песочницей.", "JAR-Dateien führen Code mit Homedroids Zugriffsrechten aus. Lade nur vertrauenswürdige Software hoch. proot ist keine Sicherheits-Sandbox."],
+  ["Keep memory available for Android and your other services. The memory limit is a Java heap limit, not total process memory.", "Reserve memória para o Android e os outros serviços. O limite é do heap Java, não da memória total do processo.", "اترك ذاكرة كافية لنظام Android والخدمات الأخرى. الحد يخص كومة Java وليس ذاكرة العملية بالكامل.", "Оставьте память для Android и других служб. Лимит относится к куче Java, а не ко всей памяти процесса.", "Lass Speicher für Android und andere Dienste frei. Das Limit gilt für den Java-Heap, nicht für den gesamten Prozess."],
+  ["The selected phone changed. Reopen this form.", "O celular selecionado mudou. Abra este formulário novamente.", "تغيّر الهاتف المحدد. أعد فتح هذا النموذج.", "Выбранный телефон изменился. Откройте форму заново.", "Das ausgewählte Handy hat sich geändert. Öffne das Formular erneut."],
+  ["Download and install the Java runtime required by this server?", "Baixar e instalar o Java exigido por este servidor?", "هل تريد تنزيل وتثبيت Java المطلوب لهذا الخادم؟", "Скачать и установить Java для этого сервера?", "Die für diesen Server benötigte Java-Laufzeit herunterladen und installieren?"],
+  ["The server must be stopped. Its files and world are kept on the phone; importing retained data is not available yet.", "O servidor deve estar parado. Os arquivos e o mundo ficam no celular; a importação desses dados ainda não está disponível.", "يجب إيقاف الخادم. ستبقى ملفاته وعالمه على الهاتف؛ استيراد البيانات المحفوظة غير متاح بعد.", "Сервер должен быть остановлен. Файлы и мир останутся на телефоне; импорт сохранённых данных пока недоступен.", "Der Server muss gestoppt sein. Dateien und Welt bleiben auf dem Handy; der Import aufbewahrter Daten ist noch nicht verfügbar."],
+  ["Choose a runnable .jar file up to 256 MB.", "Escolha um arquivo .jar executável de até 256 MB.", "اختر ملف .jar قابلًا للتشغيل بحجم لا يتجاوز 256 MB.", "Выберите исполняемый .jar-файл размером до 256 МБ.", "Wähle eine ausführbare .jar-Datei bis 256 MB."],
+  ["Upload server jar", "Enviar jar do servidor", "رفع jar الخادم", "Загрузить jar-файл сервера", "Server-JAR hochladen"],
+  ["This replaces the server executable, not its world. Only upload trusted software. Keep a backup before changing Minecraft versions.", "Isso substitui o executável, não o mundo. Envie apenas software confiável. Faça backup antes de mudar a versão do Minecraft.", "يستبدل هذا برنامج الخادم وليس عالمه. ارفع البرامج الموثوقة فقط. احتفظ بنسخة احتياطية قبل تغيير إصدار Minecraft.", "Это заменит программу сервера, но не мир. Загружайте только доверенное ПО. Перед сменой версии Minecraft сделайте резервную копию.", "Dies ersetzt das Serverprogramm, nicht die Welt. Lade nur vertrauenswürdige Software hoch. Sichere vor einem Minecraft-Versionswechsel deine Daten."],
+  ["Server jar uploaded.", "Jar do servidor enviado.", "تم رفع jar الخادم.", "Jar-файл сервера загружен.", "Server-JAR hochgeladen."],
+  ["Server console", "Console do servidor", "وحدة تحكم الخادم", "Консоль сервера", "Serverkonsole"],
+  ["Console command", "Comando do console", "أمر وحدة التحكم", "Команда консоли", "Konsolenbefehl"],
+
 // 01-static
   ['Skip to content', 'Ir para o conteúdo', 'تخطَّ إلى المحتوى', 'Перейти к содержимому', 'Zum Inhalt springen'],
   ['Opens with the computer’s default app. Files, folders and programs need “Allow commands” on in Homedroid Desktop; web links don’t.', 'Abre com o app padrão do computador. Arquivos, pastas e programas exigem “Allow commands” ativado no Homedroid Desktop; links da web, não.', 'يُفتح بالتطبيق الافتراضي للكمبيوتر. تحتاج الملفات والمجلدات والبرامج إلى تفعيل “Allow commands” في Homedroid Desktop، أما روابط الويب فلا.', 'Открывается приложением по умолчанию на компьютере. Для файлов, папок и программ нужно включить “Allow commands” в Homedroid Desktop; для веб-ссылок это не требуется.', "Wird mit der Standard-App des Computers geöffnet. Für Dateien, Ordner und Programme muss „Befehle erlauben“ in Homedroid Desktop aktiviert sein; für Weblinks nicht."],
@@ -11519,6 +11569,8 @@ Object.assign(ACT, {
 INP.bgControl = t => { const box = $('#bgAddr'); if (box) box.style.display = t.value === 'root' ? 'none' : ''; };
 registerPage('battery', renderBattery, 5000);
 
+
+
 // ---- Backups helpers ---------------------------------------------------------------------
 // Pure helpers for the Backups page; they mirror BackupsCore.kt and are tested in node:vm (tests/backups.test.cjs).
 /** Splits a saved destination into its drive (a path from the phone's volume list) and the folder below it. */
@@ -11556,6 +11608,8 @@ const bkWhen = (ms, locale) => { try { return new Intl.DateTimeFormat(locale, {w
 // Scheduled backups of chosen modules to a folder or USB drive. The phone does the work (Backups.kt); this page edits the
 // settings, shows each module's last result and starts a backup now. Module names, paths and file names are data (translate="no").
 const bk = {s: null, dirty: false, open: new Set(), files: {}};
+
+
 async function renderBackups() {
   const [s, job] = await Promise.all([api('backups'), api('job')]);
   // The backup files of the modules whose list is open (a folder on the drive is read only for those).
@@ -11665,6 +11719,125 @@ Object.assign(ACT, {
 registerPage('backups', renderBackups, 4000);
 // ---- End backups -------------------------------------------------------------------------
 
+
+// ---- Game servers: native Minecraft instances (milestone 1) ----
+const gs = {instances: [], selected: '', target: undefined, pending: false, loading: false};
+function gsValues(form) {
+  const f = form.elements;
+  return {name: f.name.value.trim(), software: f.software.value, port: Number(f.port.value), memoryMb: Number(f.memoryMb.value),
+    java: Number(f.java.value), acceptEula: f.acceptEula.checked, autoStart: f.autoStart.checked, restartOnCrash: f.restartOnCrash.checked};
+}
+function gsCards(data) {
+  const busy = !!data.pending;
+  return data.instances.map(i => {
+    const stopped = !i.requested && i.state === 'stopped';
+    const button = (op, text, disabled = false) => `<button class="btn sm" data-act="gsAction" data-op="${op}" data-id="${esc(i.id)}" ${disabled || busy ? 'disabled' : ''}>${esc(t(text))}</button>`;
+    return `<article class="card pad stack"><div class="row wrap"><h2 class="grow" style="min-width:0;overflow-wrap:anywhere" translate="no">${esc(i.name)}</h2><span class="badge plain">${esc(t(i.state))}</span></div>
+      <div class="hint"><span translate="no">Minecraft · ${esc(i.software)} · Java ${i.java} · ${i.memoryMb} MB</span></div>
+      <div class="mono" translate="no" style="overflow-wrap:anywhere">${esc(data.address || hostFor())}:${i.port}</div>
+      ${!i.acceptEula ? '<div class="hint">Accept the Minecraft EULA in server settings before starting.</div>' : ''}
+      ${!i.hasJar ? '<div class="hint">Upload a runnable server jar to this instance.</div>' : ''}
+      <div class="row wrap">${button('start', 'Start', !stopped || !i.acceptEula || !i.hasJar || !i.javaReady)}${button('stop', 'Stop', stopped)}${button('restart', 'Restart', stopped)}
+        <button class="btn sm" data-act="gsSelect" data-id="${esc(i.id)}">Console</button>
+        <button class="btn sm" data-act="gsEdit" data-id="${esc(i.id)}" ${!stopped || busy ? 'disabled' : ''}>Settings</button>
+        <button class="btn sm" data-act="gsRuntime" data-id="${esc(i.id)}" ${i.javaReady || busy ? 'disabled' : ''}>${esc(t(i.javaReady ? 'Java installed' : 'Install Java'))}</button></div>
+      <label class="field">Server jar<input type="file" accept=".jar,application/java-archive" data-gs-jar="${esc(i.id)}" ${!stopped || busy ? 'disabled' : ''}></label>
+      <button class="btn ghost sm danger" data-act="gsRemove" data-id="${esc(i.id)}" ${!stopped || busy ? 'disabled' : ''}>Remove from list</button>
+    </article>`;
+  }).join('') || '<div class="card pad">No game servers yet. Create a Minecraft server to begin.</div>';
+}
+async function renderGameServers() {
+  const target = node;
+  const data = await api('game-servers');
+  if (target !== node || tab !== 'game-servers') return;
+  if (gs.target !== target) { gs.selected = ''; gs.target = target; }
+  gs.instances = data.instances; gs.pending = !!data.pending;
+  setHTML($('#gsList'), gsCards(data));
+  const [job] = await Promise.all([api('job')]);
+  if (target !== node || tab !== 'game-servers') return;
+  renderJob(job, $('#gsJob'));
+  $('#gsPending').textContent = data.pending ? t('A game server operation is queued or running.') : data.job?.error || '';
+  const selected = data.instances.find(i => i.id === gs.selected);
+  $('#gsConsoleBox').classList.toggle('hidden', !selected);
+  $('#gsCreate').disabled = gs.pending;
+  if (selected) {
+    $('#gsConsoleName').textContent = selected.name;
+    const logs = await api(`game-servers/${selected.id}/console`);
+    if (target !== node || tab !== 'game-servers' || gs.selected !== selected.id) return;
+    $('#gsConsole').textContent = logs.lines.join('\n');
+    $('#gsSend').disabled = selected.state !== 'running';
+  }
+}
+async function gsEdit(id) {
+  const target = node, old = gs.instances.find(i => i.id === id), create = !old;
+  const i = old || {name: '', software: 'paper', port: Math.max(25566, ...gs.instances.map(i => i.port + 1)), memoryMb: 1024, java: 21};
+  const form = $('#modalForm'), dlg = $('#modal');
+  form.innerHTML = `<div class="dlg-head"><h3 id="modalTitle">${esc(t(create ? 'Create Minecraft server' : 'Minecraft server settings'))}</h3></div><div class="dlg-body stack">
+    <label class="field">Name<input name="name" required maxlength="80" value="${esc(i.name)}" translate="no"></label>
+    <label class="field">Server software<select name="software"><option value="paper" ${i.software === 'paper' ? 'selected' : ''} translate="no">Paper</option><option value="vanilla" ${i.software === 'vanilla' ? 'selected' : ''} translate="no">Vanilla</option></select></label>
+    <div class="two"><label class="field">Game port<input name="port" type="number" required min="1024" max="65535" value="${i.port}"></label><label class="field">Memory limit (MB)<input name="memoryMb" type="number" required min="256" max="16384" value="${i.memoryMb}"></label></div>
+    <label class="field">Java version<select name="java">${[17, 21, 25].map(v => `<option value="${v}" ${v === i.java ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+    <label class="check"><input name="autoStart" type="checkbox" ${i.autoStart ? 'checked' : ''}><span>Start with Homedroid</span></label>
+    <label class="check"><input name="restartOnCrash" type="checkbox" ${i.restartOnCrash ? 'checked' : ''}><span>Restart after a crash</span></label>
+    <label class="check"><input name="acceptEula" type="checkbox" ${i.acceptEula ? 'checked' : ''}><span>I accept the Minecraft EULA</span></label>
+    <a href="https://aka.ms/MinecraftEULA" target="_blank" rel="noopener noreferrer">Read the Minecraft EULA</a>
+    <div class="notice warn">Server jars execute code with Homedroid's access. Upload only software you trust. proot is not a security sandbox.</div>
+    <div class="hint">Keep memory available for Android and your other services. The memory limit is a Java heap limit, not total process memory.</div>
+    <div class="hint" id="gsFormError" role="alert"></div></div><div class="dlg-foot"><button class="btn primary" type="submit">Save</button><button class="btn" type="button" data-act="gsClose">Cancel</button></div>`;
+  form.onsubmit = async e => {
+    e.preventDefault(); const submit = form.querySelector('[type=submit]'); submit.disabled = true;
+    try {
+      if (target !== node) throw new Error(t('The selected phone changed. Reopen this form.'));
+      await api('game-servers' + (old ? '/' + old.id : ''), {method: old ? 'PUT' : 'POST', body: gsValues(form)});
+      dlg.close(); refresh();
+    } catch (error) { $('#gsFormError').textContent = error.message; }
+    finally { submit.disabled = false; }
+  };
+  dlg.onclose = () => { form.onsubmit = null; form.replaceChildren(); };
+  dlg.showModal(); form.elements.name.focus();
+}
+Object.assign(ACT, {
+  gsCreate: () => gsEdit(), gsEdit: b => gsEdit(b.dataset.id), gsClose: () => $('#modal').close(),
+  gsSelect(b) { gs.selected = b.dataset.id; refresh(); },
+  async gsAction(b) {
+    b.disabled = true;
+    try { await api(`game-servers/${b.dataset.id}/${b.dataset.op}`, {method: 'POST'}); refresh(); }
+    catch (e) { toast(e.message, true); b.disabled = false; }
+  },
+  async gsRuntime(b) {
+    const i = gs.instances.find(i => i.id === b.dataset.id), target = node;
+    if (!i || !await ask({title: t('Install Java'), text: t('Download and install the Java runtime required by this server?'), confirm: t('Install'), cancel: t('Cancel')})) return;
+    if (target !== node) return;
+    try { await api('game-servers/runtime', {method: 'POST', body: {java: i.java}}); refresh(); } catch (e) { toast(e.message, true); }
+  },
+  async gsRemove(b) {
+    const id = b.dataset.id, target = node;
+    if (!await ask({title: t('Remove from list'), text: t('The server must be stopped. Its files and world are kept on the phone; importing retained data is not available yet.'), confirm: t('Remove'), cancel: t('Cancel'), danger: true})) return;
+    if (target !== node) return;
+    try { await api(`game-servers/${id}?confirm=${encodeURIComponent(id)}`, {method: 'DELETE'}); refresh(); } catch (e) { toast(e.message, true); }
+  },
+});
+$('#gsCommandForm').onsubmit = async e => {
+  e.preventDefault(); const id = gs.selected, input = $('#gsCommand'), value = input.value;
+  try { await api(`game-servers/${id}/console`, {method: 'POST', body: {command: value}}); if (input.value === value) input.value = ''; refresh(); } catch (e) { toast(e.message, true); }
+};
+$('#gsList').addEventListener('change', async e => {
+  const input = e.target, id = input.dataset.gsJar, file = input.files?.[0], target = node;
+  if (!id || !file || gs.loading) return;
+  if (!/\.jar$/i.test(file.name) || file.size <= 0 || file.size > 256 * 1024 * 1024) { toast(t('Choose a runnable .jar file up to 256 MB.'), true); input.value = ''; return; }
+  if (!await ask({title: t('Upload server jar'), text: t('This replaces the server executable, not its world. Only upload trusted software. Keep a backup before changing Minecraft versions.'), confirm: t('Upload'), cancel: t('Cancel')})) { input.value = ''; return; }
+  if (target !== node) return;
+  gs.loading = true; input.disabled = true;
+  try {
+    const response = await fetch(`${apiBase()}game-servers/${id}/jar`, {method: 'POST', body: file, credentials: 'same-origin', headers: {'X-Homedroid-Request': '1', 'Content-Type': 'application/octet-stream'}});
+    if (response.status === 401) showLogin();
+    const data = await response.json(); if (!response.ok) throw new Error(data.error || response.statusText);
+    toast(t('Server jar uploaded.')); refresh();
+  } catch (e) { toast(e.message, true); }
+  finally { gs.loading = false; input.disabled = false; input.value = ''; }
+});
+registerPage('game-servers', renderGameServers, 3000);
+// ---- End game servers ----
 
 // ---- Root helpers ----------------------------------------------------------------------
 // Opt-in features for rooted phones (Root.kt, RootCore.kt). tests/root-dashboard.test.cjs runs this section on its own.

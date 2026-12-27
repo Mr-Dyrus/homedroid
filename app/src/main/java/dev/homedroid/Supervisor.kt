@@ -136,7 +136,7 @@ class Supervisor internal constructor(
     private fun halt(list: List<Daemon>) {
         if (list.isEmpty()) return
         list.forEach { it.signalStop() }
-        val graceDeadline = clockMs() + graceMs
+        val graceDeadline = clockMs() + maxOf(graceMs, list.maxOfOrNull { it.spec.stopGraceMs.coerceIn(0, 60_000) } ?: 0)
         list.forEach { it.awaitExit(graceDeadline) }
         // Always sweep every halted daemon's process group (descendants can survive if the
         // leader exited or runOnce unwound early before its own group cleanup).
@@ -166,8 +166,20 @@ class Supervisor internal constructor(
 
         fun signalStop() {
             stopping = true
+            // Minecraft saves worlds on its console stop command. Do not interrupt that save.
+            if (spec.stopCommand != null && sendCommand(spec.stopCommand, duringStop = true)) return
             if (!killGroup(force = false)) process?.destroy()
             thread?.interrupt()
+        }
+
+        @Volatile private var inputQueue: java.util.concurrent.ArrayBlockingQueue<String>? = null
+        /** Never block an HTTP worker on a child's stdin. Bounded queue, owned by this process attempt. */
+        fun sendCommand(line: String, duringStop: Boolean = false): Boolean {
+            if (!spec.interactive || (stopping && !duringStop) || line.isBlank() || line.length > 2048 || line.any { it.isISOControl() }) return false
+            if (process?.isAlive != true) return false
+            val queue = inputQueue ?: return false
+            if (duringStop) queue.clear() // World-saving stop takes priority over queued user commands.
+            return queue.offer(line)
         }
 
         /** Stops the daemon's processes; the loop starts it again straight away. */
@@ -233,6 +245,7 @@ class Supervisor internal constructor(
                     continue
                 }
                 try { onExit(spec, rc, clockMs() - t0) } catch (_: Exception) {}
+                if (!spec.restartOnExit || (spec.interactive && rc == 0)) break
                 if (clockMs() - t0 > STABLE_MS) backoff = MIN_BACKOFF_MS
                 restarts++
                 state = State.BACKOFF
@@ -269,31 +282,49 @@ class Supervisor internal constructor(
             pb.environment().putAll(baseEnv())
             pb.environment().putAll(spec.env)
             val p = pb.start()
+            val queue = if (spec.interactive) java.util.concurrent.ArrayBlockingQueue<String>(32) else null
+            inputQueue = queue
             process = p
-            // setsid either execs in place or (Android 11/12 toybox) forks; see Setsid.
-            pgid = groupOf(pidOf(p))
-            // Best effort: without a record the daemon still runs, it just can't be found by one later.
-            record = try { records?.add(spec.name, pgid) } catch (_: Exception) { null }
-            if (stopping) signalStop()
-            state = State.RUNNING
-            p.outputStream.close()
-
-            // Buffered: lines reach storage every few seconds, and the rest when the output ends.
-            val out = openLog(File(logsDir, "${spec.name}.log"))
-            try {
-                p.inputStream.bufferedReader().forEachLine { line ->
-                    log.add(line)
-                    out.append(line)
-                }
-            } finally {
-                out.close()
+            val writer = queue?.let { q ->
+                Thread({
+                    try {
+                        while (p.isAlive) {
+                            val line = q.take()
+                            p.outputStream.write((line + "\n").toByteArray(Charsets.UTF_8))
+                            p.outputStream.flush()
+                        }
+                    } catch (_: InterruptedException) { }
+                      catch (_: java.io.IOException) { }
+                }, "stdin-${spec.name}").apply { isDaemon = true; start() }
             }
-            val rc = waitForUninterruptibly(p)
-            // Don't leave anything the daemon spawned running into the next attempt.
-            killGroup(force = true)
-            pgid = 0
-            forget()
-            return rc
+            try {
+                // setsid either execs in place or (Android 11/12 toybox) forks; see Setsid.
+                pgid = groupOf(pidOf(p))
+                // Best effort: a missing record must not prevent process cleanup.
+                record = try { records?.add(spec.name, pgid) } catch (_: Exception) { null }
+                if (stopping) signalStop()
+                state = State.RUNNING
+                if (!spec.interactive) p.outputStream.close()
+
+                // Buffered: lines reach storage every few seconds, and the rest when output ends.
+                val out = openLog(File(logsDir, "${spec.name}.log"))
+                try {
+                    p.inputStream.bufferedReader().forEachLine { line ->
+                        log.add(line)
+                        out.append(line)
+                    }
+                } finally { out.close() }
+                return waitForUninterruptibly(p)
+            } finally {
+                inputQueue = null
+                // Also clean up a writer/child when log opening or reading fails.
+                killGroup(force = true)
+                if (p.isAlive) p.destroyForcibly()
+                writer?.interrupt()
+                process = null
+                pgid = 0
+                forget()
+            }
         }
 
         private fun waitForUninterruptibly(p: Process): Int {

@@ -675,4 +675,6 @@
     <string name="settings_language_german">Deutsch</string>
     <string name="settings_language_korean">한국어</string>
     <string name="settings_language_ukrainian">Українська</string>
+    <string name="home_game_servers">游戏服务器</string>
+    <string name="home_game_servers_body">托管和管理 Minecraft 服务器</string>
 </resources>

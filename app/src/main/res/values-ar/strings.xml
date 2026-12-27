@@ -691,4 +691,6 @@
     <string name="battery_guard_not_charging_title">لم يُستأنف الشحن</string>
     <string name="battery_guard_not_charging_body">طلبت حماية البطارية من المقبس أن يعمل منذ %1$d دقائق ولا يزال الهاتف لا يشحن (%2$d%%). تأكد من أن المقبس يستجيب وأن الشاحن موصول بالكهرباء.</string>
     <string name="settings_language_ukrainian">Українська</string>
+    <string name="home_game_servers">خوادم الألعاب</string>
+    <string name="home_game_servers_body">استضافة خوادم Minecraft وإدارتها</string>
 </resources>

@@ -34,3 +34,10 @@ Mail and Wi-Fi repeater (`extras.cjs`): `/api/mail` follows the Stalwart module 
 Apps whose login is generated into a file (AdGuard Home, qBittorrent, Syncthing) show a masked `notice` plus `hasLoginNotice` in `/api/modules` and `/api/overview`; `GET /api/modules/<id>/notice` returns the real text (`no-store`) for the card's Connection button.
 
 Backups (`backups.cjs`): `GET/POST /api/backups` (settings validated like BackupsCore, volumes, last results, `nextRun`) and `POST /api/backups/run` (a job; a destination under a folder named `full` or `gone` simulates a full or unplugged drive, `/storage/ABCD-1234` one that needs All files access).
+
+Game Servers (`game-servers.cjs`): `/api/game-servers` implements independent synthetic Minecraft
+instances with settings, Java runtime jobs, jar upload markers, start/stop/restart, per-instance
+console lines and removal without executing any code. The page explicitly labels its current
+milestone limitations. `game-servers-check.cjs` is an optional Playwright workflow against a
+**fresh** mock; it creates/removes synthetic instances. Real ZIP validation and process/world-save
+behavior are covered separately by JVM tests, not by this mock. See `docs/game-servers.md`.
