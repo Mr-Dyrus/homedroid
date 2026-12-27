@@ -163,3 +163,19 @@ test('database grids, query results, table names and login notices are never tra
   assert.match(html, /<option value="\$\{esc\(t\.name\)\}" translate="no"/);
   assert.match(html, /translate="no">\$\{esc\(notice\)\}<\/p>/);
 });
+
+test('guided game setup and server workspace copy is available in every dashboard locale', () => {
+  const labels = ['Server library','Installed release','Unknown — manually supplied jar or not installed','Install server',
+    'Manual jar and removal','Setup steps','Choose server software','Installation source','Upload a trusted jar later',
+    'Download a verified release','Load or refresh releases','Minecraft release','Configure resources','Review and create',
+    'Loading provider metadata…','Load and select a supported release first.',
+    'No supported releases returned. Try refreshing or upload a trusted jar.',
+    'Accept the EULA and select a compatible Java runtime before downloading.',
+    'Installation never starts the server. Install Java separately if needed, then press Start.',
+    'Automatic installation is for empty instances only. Existing jars and worlds are never replaced.'];
+  for (const label of labels) {
+    const row = base.DASH_ROWS.find(row=>row[0] === label);
+    assert.ok(row, label); assert.equal(row.length,5);
+    for (const cell of row) assert.ok(typeof cell === 'string' && cell.length, label);
+  }
+});

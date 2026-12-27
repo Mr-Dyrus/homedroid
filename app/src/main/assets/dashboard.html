@@ -1274,11 +1274,40 @@ html:is([data-skin="oled"], [data-skin^="contrast-"]) { --rim: transparent; }
 /* Game instance controls must wrap inside their own card, including at large text sizes. */
 [data-view="game-servers"] .page-head { flex-wrap: wrap; }
 [data-view="game-servers"] .page-head > .grow { flex: 1 1 260px; }
-#gsList .row, #gsCommandForm { flex-wrap: wrap; }
+#gsList .row, #gsCommandForm, #gsDetails .row { flex-wrap: wrap; }
 #gsList input[type="file"] { min-width: 0; max-width: 100%; width: 100%; }
-#gsList .btn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+#gsList .btn, #gsDetails .btn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .gs-operation .btn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 #gsList .badge { max-width: 100%; height: auto; min-height: 21px; white-space: normal; overflow-wrap: anywhere; }
+
+/* Lodestone-inspired server library, local navigation and focused workspace. No external assets. */
+.gs-scope { margin-block: 12px 20px; max-width: 90ch; }
+#gsList { grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); align-items: start; margin-top: 18px; }
+.gs-server-card { border-top: 3px solid var(--accent); gap: 12px; }
+.gs-game-mark { display: grid; place-items: center; width: 40px; height: 40px; flex-shrink: 0; border-radius: 10px; border: 1px solid var(--line); font-weight: 800; color: var(--accent); background: var(--surface); }
+.gs-server-card h2 { font-size: 18px; }
+.gs-server-meta { font-weight: 600; }
+.gs-advanced { border-top: 1px solid var(--line); padding-top: 12px; }
+.gs-advanced summary { cursor: pointer; padding-block: 8px; font-size: 13px; }
+.gs-advanced > div { padding-top: 12px; }
+.gs-workspace { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 22px; margin-top: 20px; align-items: start; }
+.gs-server-nav { display: flex; flex-direction: column; gap: 8px; position: sticky; top: 80px; min-width: 0; }
+.gs-server-link { background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: 10px; text-align: start; padding: 12px; cursor: pointer; overflow-wrap: anywhere; }
+.gs-server-link small { display: block; color: var(--muted); margin-top: 6px; }
+.gs-server-link[aria-current] { border-color: var(--accent); box-shadow: inset 3px 0 var(--accent); }
+.gs-main { min-width: 0; }
+.gs-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 20px; margin: 10px 0; }
+.gs-facts > div { border-bottom: 1px solid var(--line); padding-bottom: 12px; min-width: 0; }
+#gsOverviewTab[aria-pressed="true"], #gsConsoleTab[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+#gsConsole { min-height: 220px; background: var(--bg); padding: 16px; border: 1px solid var(--line); border-radius: 10px; }
+.gs-steps { display: flex; flex-wrap: wrap; list-style: none; padding: 0; margin: 0; gap: 8px; counter-reset: step; }
+.gs-steps li { counter-increment: step; color: var(--muted); font-size: 13px; padding: 8px; border-bottom: 2px solid var(--line); }
+.gs-steps li::before { content: counter(step) '. '; }
+.gs-steps [aria-current] { border-color: var(--accent); color: var(--text); font-weight: 600; }
+.gs-setup-panel { border: 0; padding: 0; margin: 0; min-width: 0; }
+.gs-setup-panel legend { font-size: 18px; font-weight: 600; margin-bottom: 16px; }
+#gsSetupStatus { overflow-wrap: anywhere; }
+@media (max-width: 900px) { .gs-workspace { grid-template-columns: minmax(0, 1fr); } .gs-server-nav { position: static; flex-direction: row; overflow-x: auto; padding-bottom: 8px; } .gs-server-link { min-width: 140px; } }
 </style>
 </head>
 <body>
@@ -1842,15 +1871,17 @@ html:is([data-skin="oled"], [data-skin^="contrast-"]) { --rim: transparent; }
     <section data-view="game-servers" class="hidden">
       <div class="page-head"><div class="grow"><h1>Game servers</h1><div class="sub">Independent Minecraft servers hosted on this phone.</div></div><button id="gsCreate" class="btn primary" data-act="gsCreate">Create Minecraft server</button></div>
       <div class="hint">Server-reported readiness does not verify network access or plugin health.</div>
-      <div class="notice info" style="margin-bottom:16px">First milestone: Paper and Vanilla with uploaded server jars. Automatic downloads, other loaders, backups and Lodestone feature parity are still in development.</div>
+      <div class="hint gs-scope">Paper and Vanilla: verified first installation or trusted jar upload. Loaders, backups and version switching are not available yet.</div>
       <div id="gsPending" class="hint" role="status"></div><div id="gsOperation" role="status"></div>
       <div class="grid" id="gsList"></div>
       <div id="gsMissing" class="notice warn hidden" role="alert"><span>This server is no longer available on the selected phone.</span> <a href="#game-servers">Back to servers</a></div>
-      <div class="card pad stack hidden" id="gsDetails" style="margin-top:16px"><div class="row wrap"><h2 class="grow" id="gsDetailName" translate="no" style="overflow-wrap:anywhere"></h2><a class="btn sm" href="#game-servers">Back to servers</a></div>
-        <div class="row wrap"><button id="gsOverviewTab" class="btn sm" data-act="gsTab" data-panel="overview">Overview</button><button id="gsConsoleTab" class="btn sm" data-act="gsTab" data-panel="console">Console</button></div><div id="gsOverview"></div></div>
+      <div id="gsWorkspace" class="gs-workspace hidden"><nav id="gsServerNav" class="gs-server-nav" aria-label="Server library"></nav><div class="gs-main">
+      <div class="card pad stack hidden" id="gsDetails"><div class="row wrap"><h2 class="grow" id="gsDetailName" translate="no" style="overflow-wrap:anywhere"></h2><a class="btn sm" href="#game-servers">Back to servers</a></div>
+        <div class="row wrap"><button id="gsOverviewTab" class="btn sm" data-act="gsTab" data-panel="overview">Overview</button><button id="gsConsoleTab" class="btn sm" data-act="gsTab" data-panel="console">Console</button></div><div id="gsDetailControls" class="row wrap"></div><div id="gsOverview"></div></div>
       <div class="card pad stack hidden" id="gsConsoleBox" style="margin-top:16px"><h2>Server console</h2><b id="gsConsoleName" translate="no"></b>
         <pre id="gsConsole" translate="no" dir="ltr" style="max-height:360px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere"></pre>
         <form id="gsCommandForm" class="row wrap"><label class="field grow">Console command<input id="gsCommand" required maxlength="2048" autocomplete="off" spellcheck="false" translate="no"></label><button id="gsSend" class="btn" type="submit">Send</button></form></div>
+      </div></div>
     </section>
 
     <section data-view="domains" class="hidden">
@@ -2054,6 +2085,34 @@ html:is([data-skin="oled"], [data-skin^="contrast-"]) { --rim: transparent; }
  * <code>, <textarea>) is never translated. Per-feature tables (moduleConnectionCopy ...) keep working. */
 const DASH_LOCALES = ['pt-BR', 'ar', 'ru', 'de'];
 const DASH_ROWS = [
+  ["Installed release", "Versão instalada", "الإصدار المثبّت", "Установленный выпуск", "Installierte Version"],
+  ["Minecraft release", "Versão do Minecraft", "إصدار Minecraft", "Выпуск Minecraft", "Minecraft-Version"],
+  ["Paper and Vanilla: verified first installation or trusted jar upload. Loaders, backups and version switching are not available yet.", "Paper e Vanilla: primeira instalação verificada ou envio de jar confiável. Carregadores, backups e troca de versão ainda não estão disponíveis.", "Paper وVanilla: تثبيت أول موثّق أو رفع jar موثوق. المحمّلات والنسخ الاحتياطي وتبديل الإصدارات غير متاحة بعد.", "Paper и Vanilla: проверенная первая установка или загрузка доверенного jar. Загрузчики, резервные копии и смена версий пока недоступны.", "Paper und Vanilla: geprüfte Erstinstallation oder vertrauenswürdiger JAR-Upload. Loader, Backups und Versionswechsel sind noch nicht verfügbar."],
+  ["Server library", "Biblioteca de servidores", "مكتبة الخوادم", "Библиотека серверов", "Serverbibliothek"],
+  ["Unknown — manually supplied jar or not installed", "Desconhecida — jar enviado manualmente ou não instalado", "غير معروف — jar مرفوع يدوياً أو غير مثبّت", "Неизвестно — jar загружен вручную или не установлен", "Unbekannt — manuelle JAR-Datei oder nicht installiert"],
+  ["Install server", "Instalar servidor", "تثبيت الخادم", "Установить сервер", "Server installieren"],
+  ["Choose a release to install, or upload a trusted jar.", "Escolha uma versão para instalar ou envie um jar confiável.", "اختر إصداراً للتثبيت أو ارفع jar موثوقاً.", "Выберите выпуск для установки или загрузите доверенный jar.", "Version zur Installation wählen oder vertrauenswürdige JAR-Datei hochladen."],
+  ["Manual jar and removal", "Jar manual e remoção", "jar يدوي وإزالة", "Ручная загрузка jar и удаление", "Manuelle JAR-Datei und Entfernen"],
+  ["Setup steps", "Etapas da configuração", "خطوات الإعداد", "Этапы настройки", "Einrichtungsschritte"],
+  ["Software", "Software", "البرنامج", "ПО", "Software"],
+  ["Resources", "Recursos", "الموارد", "Ресурсы", "Ressourcen"],
+  ["Review", "Revisar", "مراجعة", "Проверка", "Überprüfen"],
+  ["Choose server software", "Escolher software do servidor", "اختيار برنامج الخادم", "Выбор серверного ПО", "Serversoftware wählen"],
+  ["Paper supports plugins. Vanilla is the original Minecraft server.", "Paper aceita plugins. Vanilla é o servidor original do Minecraft.", "يدعم Paper الإضافات. Vanilla هو خادم Minecraft الأصلي.", "Paper поддерживает плагины. Vanilla — оригинальный сервер Minecraft.", "Paper unterstützt Plugins. Vanilla ist der ursprüngliche Minecraft-Server."],
+  ["Installation source", "Origem da instalação", "مصدر التثبيت", "Источник установки", "Installationsquelle"],
+  ["Upload a trusted jar later", "Enviar um jar confiável depois", "رفع jar موثوق لاحقاً", "Загрузить доверенный jar позже", "Vertrauenswürdige JAR-Datei später hochladen"],
+  ["Download a verified release", "Baixar uma versão verificada", "تنزيل إصدار موثّق", "Скачать проверенный выпуск", "Geprüfte Version herunterladen"],
+  ["Load or refresh releases", "Carregar ou atualizar versões", "تحميل الإصدارات أو تحديثها", "Загрузить или обновить выпуски", "Versionen laden oder aktualisieren"],
+  ["Releases load only when requested. No snapshots or automatic world upgrades.", "As versões são carregadas somente sob solicitação. Sem snapshots nem atualizações automáticas de mundos.", "تُحمّل الإصدارات عند الطلب فقط. لا إصدارات تجريبية ولا ترقيات تلقائية للعوالم.", "Выпуски загружаются только по запросу. Без снимков и автоматического обновления миров.", "Versionen werden nur auf Anfrage geladen. Keine Snapshots oder automatischen Welt-Upgrades."],
+  ["Configure resources", "Configurar recursos", "إعداد الموارد", "Настройка ресурсов", "Ressourcen einrichten"],
+  ["Review and create", "Revisar e criar", "مراجعة وإنشاء", "Проверка и создание", "Überprüfen und erstellen"],
+  ["Server software executes code with Homedroid's access. proot is not a security sandbox.", "O software do servidor executa código com o acesso do Homedroid. proot não é uma área de isolamento de segurança.", "ينفّذ برنامج الخادم التعليمات بصلاحيات Homedroid. ليس proot بيئة عزل أمني.", "Серверное ПО выполняет код с правами Homedroid. proot не является защищённой песочницей.", "Serversoftware führt Code mit Homedroids Zugriffsrechten aus. proot ist keine Sicherheits-Sandbox."],
+  ["Installation never starts the server. Install Java separately if needed, then press Start.", "A instalação nunca inicia o servidor. Instale o Java separadamente se necessário e pressione Iniciar.", "لا يبدأ التثبيت تشغيل الخادم. ثبّت Java بشكل منفصل عند الحاجة ثم اضغط بدء.", "Установка не запускает сервер. При необходимости установите Java отдельно, затем нажмите «Запустить».", "Die Installation startet den Server nicht. Java bei Bedarf separat installieren, dann Start drücken."],
+  ["Automatic installation is for empty instances only. Existing jars and worlds are never replaced.", "A instalação automática é apenas para instâncias vazias. Jars e mundos existentes nunca são substituídos.", "التثبيت التلقائي للنسخ الفارغة فقط. لا تُستبدل ملفات jar أو العوالم الموجودة مطلقاً.", "Автоматическая установка — только для пустых экземпляров. Существующие jar и миры не заменяются.", "Automatische Installation nur für leere Instanzen. Bestehende JAR-Dateien und Welten werden nie ersetzt."],
+  ["Loading provider metadata…", "Carregando metadados do provedor…", "جارٍ تحميل بيانات المزوّد…", "Загрузка метаданных поставщика…", "Anbietermetadaten werden geladen…"],
+  ["No supported releases returned. Try refreshing or upload a trusted jar.", "Nenhuma versão compatível foi retornada. Tente atualizar ou envie um jar confiável.", "لم تُرجع الخدمة إصدارات مدعومة. جرّب التحديث أو ارفع jar موثوقاً.", "Нет поддерживаемых выпусков. Обновите список или загрузите доверенный jar.", "Keine unterstützten Versionen gefunden. Aktualisieren oder vertrauenswürdige JAR-Datei hochladen."],
+  ["Load and select a supported release first.", "Primeiro carregue e selecione uma versão compatível.", "حمّل إصداراً مدعوماً واختره أولاً.", "Сначала загрузите и выберите поддерживаемый выпуск.", "Zuerst eine unterstützte Version laden und auswählen."],
+  ["Accept the EULA and select a compatible Java runtime before downloading.", "Aceite a EULA e selecione um Java compatível antes de baixar.", "وافق على EULA واختر بيئة Java متوافقة قبل التنزيل.", "Перед скачиванием примите EULA и выберите совместимую Java.", "Vor dem Download EULA akzeptieren und kompatible Java-Laufzeit wählen."],
 // ---- rows begin
   ["Operation completion does not mean the game is ready.", "A conclusão da operação não significa que o jogo está pronto.", "اكتمال العملية لا يعني أن اللعبة جاهزة.", "Завершение операции не означает готовность игры.", "Ein abgeschlossener Vorgang bedeutet nicht, dass das Spiel bereit ist."],
   ["Server details", "Detalhes do servidor", "تفاصيل الخادم", "Сведения о сервере", "Serverdetails"],
@@ -11752,7 +11811,7 @@ registerPage('backups', renderBackups, 4000);
 
 
 // ---- Game servers: native Minecraft instances (milestone 1) ----
-const gs = {instances: [], selected: '', panel: 'overview', target: undefined, pending: false, loading: false};
+const gs = {instances: [], selected: '', panel: 'overview', target: undefined, pending: false, loading: false, setup: null};
 function gsValues(form) {
   const f = form.elements;
   return {name: f.name.value.trim(), software: f.software.value, port: Number(f.port.value), memoryMb: Number(f.memoryMb.value),
@@ -11766,11 +11825,13 @@ function gsStatus(i) {
   if (i.state === 'running') return t(i.readiness === 'ready' ? 'Ready (server-reported)' : 'Running — readiness unconfirmed');
   return t('Readiness unconfirmed');
 }
+function gsTransfer(bytes) { return bytes < 1048576 ? `${bytes} B` : `${(bytes / 1048576).toFixed(1)} MiB`; }
 function gsOperation(op) {
   if (!op) return '';
-  const kinds = {start: 'Start', stop: 'Stop', restart: 'Restart', runtime: 'Install Java'};
+  const kinds = {start: 'Start', stop: 'Stop', restart: 'Restart', runtime: 'Install Java', install: 'Install server'};
   const states = {queued: 'Operation queued', running: 'Operation running', cancelling: 'Waiting to cancel', succeeded: 'Operation completed', failed: 'Operation failed', cancelled: 'Operation cancelled'};
   return `<div class="gs-operation stack" style="gap:6px;overflow-wrap:anywhere"><div class="hint">${esc(t(kinds[op.kind] || 'Server operation'))} · ${esc(t(states[op.state] || 'Server operation'))}${op.java ? ` · <span translate="no">Java ${esc(op.java)}</span>` : ''}</div>
+    ${op.kind === 'install' && op.bytes > 0 ? `<div class="hint" translate="no">${esc(gsTransfer(op.bytes))}${op.total ? ' / ' + esc(gsTransfer(op.total)) : ''}</div>` : ''}
     ${op.error ? `<div class="notice bad" translate="no">${esc(op.error)}</div>` : ''}
     ${op.cancellable && op.state === 'queued' ? `<button class="btn sm" data-act="gsCancel" data-operation="${esc(op.id)}">${esc(t('Cancel queued operation'))}</button>` : ''}
     ${op.state === 'succeeded' && ['start', 'restart'].includes(op.kind) ? `<div class="hint">${esc(t('Operation completion does not mean the game is ready.'))}</div>` : ''}
@@ -11791,29 +11852,30 @@ function gsNavigate(id, panel = 'overview') {
 function gsOverview(i, address) {
   const yes = value => t(value ? 'Yes' : 'No');
   const rows = [['Instance ID', i.id], ['Join address', `${address || hostFor()}:${i.port}`],
-    ['Server software', i.software], ['Java version', i.java], ['Memory limit (MB)', i.memoryMb],
+    ['Server software', i.software], ['Installed release', i.installed ? `${i.installed.version}${i.installed.build !== i.installed.version ? ' · ' + i.installed.build : ''}` : t('Unknown — manually supplied jar or not installed')], ['Java version', i.java], ['Memory limit (MB)', i.memoryMb],
     ['Start with Homedroid', yes(i.autoStart)], ['Restart after a crash', yes(i.restartOnCrash)],
     ['I accept the Minecraft EULA', yes(i.acceptEula)], ['Server jar', yes(i.hasJar)], ['Java installed', yes(i.javaReady)]];
-  return `<dl class="stack">${rows.map(([label, value]) => `<div><dt class="hint">${esc(t(label))}</dt><dd style="margin:0;overflow-wrap:anywhere" translate="no">${esc(value)}</dd></div>`).join('')}</dl>${gsOperation(i.operation)}`;
+  return `<dl class="gs-facts">${rows.map(([label, value]) => `<div><dt class="hint">${esc(t(label))}</dt><dd style="margin:0;overflow-wrap:anywhere" translate="no">${esc(value)}</dd></div>`).join('')}</dl>${gsOperation(i.operation)}`;
 }
 function gsCards(data) {
   const busy = !!data.pending;
   return data.instances.map(i => {
     const stopped = i.canEdit === true;
     const button = (op, text, disabled = false) => `<button class="btn sm" data-act="gsAction" data-op="${op}" data-id="${esc(i.id)}" ${disabled || busy ? 'disabled' : ''}>${esc(t(text))}</button>`;
-    return `<article class="card pad stack"><div class="row wrap"><h2 class="grow" style="min-width:0;overflow-wrap:anywhere" translate="no">${esc(i.name)}</h2><span class="badge plain" data-process-state="${esc(i.state)}" data-readiness="${esc(i.readiness || 'unconfirmed')}">${esc(gsStatus(i))}</span></div>
-      <div class="hint"><span translate="no">Minecraft · ${esc(i.software)} · Java ${i.java} · ${i.memoryMb} MB</span></div>
+    return `<article class="card pad stack gs-server-card"><div class="row wrap"><span class="gs-game-mark" aria-hidden="true">M</span><h2 class="grow" style="min-width:0;overflow-wrap:anywhere" translate="no">${esc(i.name)}</h2><span class="badge plain" data-process-state="${esc(i.state)}" data-readiness="${esc(i.readiness || 'unconfirmed')}">${esc(gsStatus(i))}</span></div>
+      <div class="gs-server-meta" translate="no">Minecraft · ${esc(i.software)}${i.installed ? ' · ' + esc(i.installed.version) : ''}</div><div class="hint" translate="no">Java ${i.java} · ${i.memoryMb} MB</div>
       <div class="mono" translate="no" style="overflow-wrap:anywhere">${esc(data.address || hostFor())}:${i.port}</div>
       ${!i.acceptEula ? '<div class="hint">Accept the Minecraft EULA in server settings before starting.</div>' : ''}
-      ${!i.hasJar ? '<div class="hint">Upload a runnable server jar to this instance.</div>' : ''}
+      ${!i.hasJar ? '<div class="hint">Choose a release to install, or upload a trusted jar.</div>' : ''}
       <div class="row wrap">${button('start', 'Start', !stopped || !i.acceptEula || !i.hasJar || !i.javaReady)}${button('stop', 'Stop', stopped)}${button('restart', 'Restart', stopped)}
         <button class="btn sm" data-act="gsDetails" data-id="${esc(i.id)}">Server details</button>
         <button class="btn sm" data-act="gsSelect" data-id="${esc(i.id)}">Console</button>
+        <button class="btn sm" data-act="gsInstall" data-id="${esc(i.id)}" ${!stopped || busy || i.hasJar ? 'disabled' : ''}>Install server</button>
         <button class="btn sm" data-act="gsEdit" data-id="${esc(i.id)}" ${!stopped || busy ? 'disabled' : ''}>Settings</button>
         <button class="btn sm" data-act="gsRuntime" data-id="${esc(i.id)}" ${i.javaReady || busy ? 'disabled' : ''}>${esc(t(i.javaReady ? 'Java installed' : 'Install Java'))}</button></div>
       ${gsOperation(i.operation)}
-      <label class="field">Server jar<input type="file" accept=".jar,application/java-archive" data-gs-jar="${esc(i.id)}" ${!stopped || busy ? 'disabled' : ''}></label>
-      <button class="btn ghost sm danger" data-act="gsRemove" data-id="${esc(i.id)}" ${!stopped || busy ? 'disabled' : ''}>Remove from list</button>
+      <details class="gs-advanced"><summary>${esc(t('Manual jar and removal'))}</summary><div class="stack"><label class="field">Server jar<input type="file" accept=".jar,application/java-archive" data-gs-jar="${esc(i.id)}" ${!stopped || busy ? 'disabled' : ''}></label>
+      <button class="btn ghost sm danger" data-act="gsRemove" data-id="${esc(i.id)}" ${!stopped || busy ? 'disabled' : ''}>Remove from list</button></div></details>
     </article>`;
   }).join('') || '<div class="card pad">No game servers yet. Create a Minecraft server to begin.</div>';
 }
@@ -11823,20 +11885,28 @@ async function renderGameServers() {
   if (target !== node || tab !== 'game-servers') return;
   let route = gsRoute(location.hash);
   const changedPhone = gs.target !== undefined && gs.target !== target;
+  if (changedPhone && gs.setup) $('#modal').close();
   if (changedPhone) { history.replaceState(null, '', '#game-servers'); route = {id: '', panel: 'overview'}; }
   if (changedPhone || gs.selected !== route.id) $('#gsCommand').value = '';
   gs.selected = route.id; gs.panel = route.panel; gs.target = target;
   gs.instances = data.instances; gs.pending = !!data.pending;
   setHTML($('#gsList'), gsCards(data));
   $('#gsPending').textContent = data.pending ? t('A game server operation is queued or running.') : '';
-  setHTML($('#gsOperation'), gsOperation(data.operation));
+  setHTML($('#gsOperation'), data.operation?.instanceId === route.id ? '' : gsOperation(data.operation));
   const selected = data.instances.find(i => i.id === gs.selected);
   $('#gsMissing').classList.toggle('hidden', !route.id || !!selected);
   $('#gsDetails').classList.toggle('hidden', !selected);
+  $('#gsList').classList.toggle('hidden', !!route.id);
+  $('#gsWorkspace').classList.toggle('hidden', !selected);
+  setHTML($('#gsServerNav'), `<a class="btn sm" href="#game-servers">${esc(t('Server library'))}</a>` + data.instances.map(i => `<button class="gs-server-link" data-act="gsDetails" data-id="${esc(i.id)}" ${i.id === gs.selected ? 'aria-current="page"' : ''}><span translate="no">${esc(i.name)}</span><small>${esc(gsStatus(i))}</small></button>`).join(''));
   $('#gsConsoleBox').classList.toggle('hidden', !selected || gs.panel !== 'console');
   $('#gsCreate').disabled = gs.pending;
   if (selected) {
     $('#gsDetailName').textContent = selected.name;
+    const locked = selected.canEdit !== true || gs.pending;
+    setHTML($('#gsDetailControls'), `<span class="badge plain">${esc(gsStatus(selected))}</span>` +
+      ['start', 'stop', 'restart'].map(op => `<button class="btn sm" data-act="gsAction" data-id="${esc(selected.id)}" data-op="${op}" ${(gs.pending || (op === 'start' ? selected.canEdit !== true || !selected.hasJar || !selected.javaReady || !selected.acceptEula : selected.canEdit === true)) ? 'disabled' : ''}>${esc(t({start:'Start',stop:'Stop',restart:'Restart'}[op]))}</button>`).join('') +
+      `<button class="btn sm" data-act="gsEdit" data-id="${esc(selected.id)}" ${locked ? 'disabled' : ''}>${esc(t('Settings'))}</button><button class="btn sm" data-act="gsInstall" data-id="${esc(selected.id)}" ${locked || selected.hasJar ? 'disabled' : ''}>${esc(t('Install server'))}</button><button class="btn sm" data-act="gsRuntime" data-id="${esc(selected.id)}" ${selected.javaReady || gs.pending ? 'disabled' : ''}>${esc(t(selected.javaReady ? 'Java installed' : 'Install Java'))}</button>`);
     $('#gsOverviewTab').setAttribute('aria-pressed', String(gs.panel === 'overview'));
     $('#gsConsoleTab').setAttribute('aria-pressed', String(gs.panel === 'console'));
     $('#gsOverview').classList.toggle('hidden', gs.panel !== 'overview');
@@ -11851,13 +11921,129 @@ async function renderGameServers() {
     $('#gsSend').disabled = selected.state !== 'running';
   }
 }
+// Guided, modal-local setup state: polling and late provider responses never replace drafts.
+function gsSetup(id) {
+  const target = node, old = gs.instances.find(i => i.id === id);
+  if (id && (!old || old.canEdit !== true || old.hasJar)) return;
+  const form = $('#modalForm'), dlg = $('#modal');
+  const state = {step: 0, request: 0, artifact: null, busy: false}; gs.setup = state;
+  const valid = () => gs.setup === state && target === node && dlg.open;
+  const title = old ? 'Install server' : 'Create Minecraft server';
+  form.innerHTML = `<div class="dlg-head"><h3 id="modalTitle">${esc(t(title))}</h3></div><div class="dlg-body stack">
+    <ol class="gs-steps" aria-label="Setup steps"><li>${esc(t('Software'))}</li><li>${esc(t('Resources'))}</li><li>${esc(t('Review'))}</li></ol>
+    <fieldset class="gs-setup-panel stack" data-gs-step="0"><legend>${esc(t('Choose server software'))}</legend>
+      <label class="field">${esc(t('Server software'))}<select name="software" ${old ? 'disabled' : ''}><option value="paper" translate="no">Paper</option><option value="vanilla" translate="no">Vanilla</option></select></label>
+      <div class="hint">${esc(t('Paper supports plugins. Vanilla is the original Minecraft server.'))}</div>
+      <label class="field">${esc(t('Installation source'))}<select name="source"><option value="manual">${esc(t('Upload a trusted jar later'))}</option><option value="download">${esc(t('Download a verified release'))}</option></select></label>
+      <div id="gsCatalogBox" class="stack hidden"><button class="btn" type="button" id="gsLoadReleases">${esc(t('Load or refresh releases'))}</button>
+        <label class="field">${esc(t('Minecraft release'))}<select name="version" disabled translate="no"></select></label>
+        <div class="hint" id="gsArtifact" translate="no"></div></div>
+      <div class="hint">${esc(t('Releases load only when requested. No snapshots or automatic world upgrades.'))}</div>
+    </fieldset>
+    <fieldset class="gs-setup-panel stack hidden" data-gs-step="1"><legend>${esc(t('Configure resources'))}</legend>
+      <label class="field">${esc(t('Name'))}<input name="name" required maxlength="80" translate="no"></label>
+      <div class="two"><label class="field">${esc(t('Game port'))}<input name="port" type="number" required min="1024" max="65535"></label>
+      <label class="field">${esc(t('Memory limit (MB)'))}<input name="memoryMb" type="number" required min="256" max="16384"></label></div>
+      <label class="field">${esc(t('Java version'))}<select name="java">${[17,21,25].map(v => `<option value="${v}">${v}</option>`).join('')}</select></label>
+      <div class="hint">${esc(t('Keep memory available for Android and your other services. The memory limit is a Java heap limit, not total process memory.'))}</div>
+      <label class="check"><input name="autoStart" type="checkbox"><span>${esc(t('Start with Homedroid'))}</span></label>
+      <label class="check"><input name="restartOnCrash" type="checkbox"><span>${esc(t('Restart after a crash'))}</span></label>
+    </fieldset>
+    <fieldset class="gs-setup-panel stack hidden" data-gs-step="2"><legend>${esc(t('Review and create'))}</legend>
+      <dl id="gsSetupReview" class="gs-facts"></dl>
+      <label class="check"><input name="acceptEula" type="checkbox"><span>${esc(t('I accept the Minecraft EULA'))}</span></label>
+      <a href="https://aka.ms/MinecraftEULA" target="_blank" rel="noopener noreferrer">${esc(t('Read the Minecraft EULA'))}</a>
+      <div class="notice warn">${esc(t("Server software executes code with Homedroid's access. proot is not a security sandbox."))}</div>
+      <div class="hint">${esc(t('Installation never starts the server. Install Java separately if needed, then press Start.'))}</div>
+      <div class="hint">${esc(t('Automatic installation is for empty instances only. Existing jars and worlds are never replaced.'))}</div>
+    </fieldset>
+    <div id="gsSetupStatus" class="hint" role="status" aria-live="polite"></div>
+    </div><div class="dlg-foot"><button class="btn" type="button" id="gsSetupBack">${esc(t('Back'))}</button><button class="btn primary" type="submit" id="gsSetupNext">${esc(t('Next'))}</button><button class="btn" type="button" data-act="gsClose">${esc(t('Cancel'))}</button></div>`;
+  const f = form.elements;
+  const defaults = old || {name: '', software: 'paper', port: Math.max(25566, ...gs.instances.map(i => i.port + 1)), memoryMb: 1024, java: 21};
+  for (const key of ['name','software','port','memoryMb','java']) f[key].value = defaults[key];
+  for (const key of ['autoStart','restartOnCrash','acceptEula']) f[key].checked = !!defaults[key];
+  if (old) { f.source.querySelector('[value=manual]').remove(); f.source.value = 'download'; for (const key of ['name','port','memoryMb','java','autoStart','restartOnCrash','acceptEula']) f[key].disabled = true; }
+  const message = text => { if (valid()) $('#gsSetupStatus').textContent = text; };
+  const resetArtifact = () => { state.artifact = null; $('#gsArtifact').textContent = ''; };
+  const changeSource = () => { state.request++; resetArtifact(); f.version.replaceChildren(); f.version.disabled = true; $('#gsCatalogBox').classList.toggle('hidden', f.source.value !== 'download'); message(''); };
+  const update = () => {
+    form.querySelectorAll('[data-gs-step]').forEach(el => el.classList.toggle('hidden', Number(el.dataset.gsStep) !== state.step));
+    form.querySelectorAll('.gs-steps li').forEach((el, index) => index === state.step ? el.setAttribute('aria-current','step') : el.removeAttribute('aria-current'));
+    $('#gsSetupBack').disabled = state.step === 0 || state.busy;
+    $('#gsSetupNext').textContent = t(state.step < 2 ? 'Next' : old ? 'Install server' : 'Create Minecraft server');
+    $('#gsSetupNext').disabled = state.busy;
+    if (state.step === 2) {
+      const a = state.artifact;
+      const rows = [['Name', f.name.value], ['Server software', f.software.value], ['Minecraft release', a ? `${a.version}${a.build !== a.version ? ' · ' + a.build : ''}` : t('Upload a trusted jar later')], ['Java version', f.java.value], ['Game port', f.port.value], ['Memory limit (MB)', f.memoryMb.value]];
+      $('#gsSetupReview').innerHTML = rows.map(([label,value]) => `<div><dt class="hint">${esc(t(label))}</dt><dd translate="no" style="margin:0;overflow-wrap:anywhere">${esc(value)}</dd></div>`).join('');
+    }
+  };
+  const resolve = async (force = false) => {
+    const request = ++state.request, software = f.software.value, version = f.version.value;
+    resetArtifact(); if (!version) return;
+    message(t('Loading provider metadata…'));
+    try {
+      const a = await api(`game-servers/catalog/${software}/${encodeURIComponent(version)}${force === true ? '?refresh=1' : ''}`);
+      if (!valid() || request !== state.request || f.source.value !== 'download') return;
+      state.artifact = a;
+      if (!old) f.java.value = a.java;
+      $('#gsArtifact').textContent = `${a.software} ${a.version} · ${a.build} · Java ≥ ${a.javaMinimum} · ${a.algorithm}`;
+      message('');
+    } catch (e) { if (valid() && request === state.request) message(e.message); }
+  };
+  $('#gsLoadReleases').onclick = async () => {
+    const request = ++state.request, software = f.software.value;
+    resetArtifact(); f.version.replaceChildren(); f.version.disabled = true;
+    message(t('Loading provider metadata…'));
+    try {
+      const data = await api(`game-servers/catalog/${software}?refresh=1`);
+      if (!valid() || request !== state.request || f.source.value !== 'download') return;
+      f.version.innerHTML = data.versions.map(v => `<option value="${esc(v)}" translate="no">${esc(v)}</option>`).join('');
+      f.version.disabled = !data.versions.length;
+      if (!data.versions.length) { message(t('No supported releases returned. Try refreshing or upload a trusted jar.')); return; }
+      await resolve(true);
+    } catch (e) { if (valid() && request === state.request) message(e.message); }
+  };
+  f.software.onchange = changeSource; f.source.onchange = changeSource; f.version.onchange = resolve;
+  $('#gsSetupBack').onclick = () => { if (state.step && !state.busy) { state.step--; message(''); update(); } };
+  form.noValidate = true;
+  form.onsubmit = async e => {
+    e.preventDefault(); if (!valid() || state.busy) return;
+    message('');
+    if (state.step === 0 && f.source.value === 'download' && !state.artifact) { message(t('Load and select a supported release first.')); return; }
+    if (state.step === 1 && !old) {
+      for (const key of ['name','port','memoryMb']) if (!f[key].reportValidity()) return;
+    }
+    if (state.step < 2) { state.step++; update(); form.querySelector(`[data-gs-step="${state.step}"] input:not([disabled])`)?.focus(); return; }
+    if (f.source.value === 'download' && (!f.acceptEula.checked || !state.artifact || Number(f.java.value) < state.artifact.javaMinimum)) {
+      message(t('Accept the EULA and select a compatible Java runtime before downloading.')); return;
+    }
+    state.busy = true; update();
+    let created = old;
+    try {
+      if (!old) created = await api('game-servers', {method: 'POST', body: gsValues(form)});
+      if (!valid()) return;
+      if (f.source.value === 'download') {
+        try { await api(`game-servers/${created.id}/install`, {method:'POST', body:{version: state.artifact.version, checksum: state.artifact.checksum}}); }
+        catch (e) { if (valid()) toast(e.message, true); }
+      }
+      if (!valid()) return;
+      dlg.close(); gsNavigate(created.id); refresh();
+    } catch (e) { message(e.message); }
+    finally { state.busy = false; if (valid()) update(); }
+  };
+  dlg.onclose = () => { state.request++; if (gs.setup === state) gs.setup = null; form.onsubmit = null; form.noValidate = false; form.replaceChildren(); };
+  dlg.showModal(); $('#gsCatalogBox').classList.toggle('hidden', f.source.value !== 'download'); update(); f.software.focus();
+}
+
 async function gsEdit(id) {
   const target = node, old = gs.instances.find(i => i.id === id), create = !old;
   const i = old || {name: '', software: 'paper', port: Math.max(25566, ...gs.instances.map(i => i.port + 1)), memoryMb: 1024, java: 21};
   const form = $('#modalForm'), dlg = $('#modal');
   form.innerHTML = `<div class="dlg-head"><h3 id="modalTitle">${esc(t(create ? 'Create Minecraft server' : 'Minecraft server settings'))}</h3></div><div class="dlg-body stack">
     <label class="field">Name<input name="name" required maxlength="80" value="${esc(i.name)}" translate="no"></label>
-    <label class="field">Server software<select name="software"><option value="paper" ${i.software === 'paper' ? 'selected' : ''} translate="no">Paper</option><option value="vanilla" ${i.software === 'vanilla' ? 'selected' : ''} translate="no">Vanilla</option></select></label>
+    <label class="field">Server software<select name="software" ${old?.hasJar ? 'disabled' : ''}><option value="paper" ${i.software === 'paper' ? 'selected' : ''} translate="no">Paper</option><option value="vanilla" ${i.software === 'vanilla' ? 'selected' : ''} translate="no">Vanilla</option></select></label>
     <div class="two"><label class="field">Game port<input name="port" type="number" required min="1024" max="65535" value="${i.port}"></label><label class="field">Memory limit (MB)<input name="memoryMb" type="number" required min="256" max="16384" value="${i.memoryMb}"></label></div>
     <label class="field">Java version<select name="java">${[17, 21, 25].map(v => `<option value="${v}" ${v === i.java ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
     <label class="check"><input name="autoStart" type="checkbox" ${i.autoStart ? 'checked' : ''}><span>Start with Homedroid</span></label>
@@ -11880,7 +12066,7 @@ async function gsEdit(id) {
   dlg.showModal(); form.elements.name.focus();
 }
 Object.assign(ACT, {
-  gsCreate: () => gsEdit(), gsEdit: b => gsEdit(b.dataset.id), gsClose: () => $('#modal').close(),
+  gsCreate: () => gsSetup(), gsInstall: b => gsSetup(b.dataset.id), gsEdit: b => gsEdit(b.dataset.id), gsClose: () => $('#modal').close(),
   gsSelect(b) { gsNavigate(b.dataset.id, 'console'); },
   gsDetails(b) { gsNavigate(b.dataset.id); },
   gsTab(b) { gsNavigate(gs.selected, b.dataset.panel); },

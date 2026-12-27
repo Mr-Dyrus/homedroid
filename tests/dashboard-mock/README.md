@@ -47,3 +47,13 @@ milestone limitations. `game-servers-check.cjs` is an optional Playwright workfl
 **fresh** mock; it creates/removes synthetic instances, reloads instance/panel deep links, checks
 console/settings input preservation while polling and missing-instance recovery. Real ZIP validation and process/world-save
 behavior are covered separately by JVM tests, not by this mock. See `docs/game-servers.md`.
+
+Sections 6–10 add synthetic `GET /api/game-servers/catalog/{paper,vanilla}[/<release>]` and
+`POST /api/game-servers/<id>/install` with reviewed release/checksum, attributed jobs and installed
+metadata. They do **not** contact providers, hash a real artifact, install Java or execute Minecraft.
+`game-catalog-check.cjs` optionally exercises the actual dashboard wizard with failure/empty/retry,
+late-provider-response isolation, Paper/Vanilla setup, explicit EULA/Java guards, separate library/
+workspace, 1440/390/360, large text and Arabic RTL. Use a fresh mock for `game-servers-check.cjs`;
+`game-catalog-check.cjs` may follow it. Production parsers/cache/bounded stream/activation are tested
+separately in `GameCatalogCoreTest`, `GameCatalogTest` and `GameInstallCoreTest`; device handoff is
+`docs/game-servers-test-batch-2.md` (all phone cases NOT RUN).

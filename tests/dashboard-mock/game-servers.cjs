@@ -36,6 +36,10 @@ function validate(body, id, state, fail) {
     if (typeof v[k] !== 'boolean') fail(400, `Invalid ${k}`);
   return v;
 }
+function artifact(software, version = '1.21.4') {
+  return {software, version, build: software === 'paper' ? '123' : version, java: 21, javaMinimum: 21,
+    algorithm: software === 'paper' ? 'SHA-256' : 'SHA-1', checksum: 'a'.repeat(software === 'paper' ? 64 : 40), size: 100};
+}
 function handle(p, method, seg, b, raw, query, fail, later) {
   const s = state(p),
     row = (i) => {
@@ -73,6 +77,12 @@ function handle(p, method, seg, b, raw, query, fail, later) {
     }, 40);
     return { queued: true, operation: {...op} };
   };
+  if (seg[0] === 'catalog' && method === 'GET') {
+    if (!['paper', 'vanilla'].includes(seg[1])) fail(400, 'Unsupported server provider');
+    if (seg.length === 2) return {software: seg[1], versions: ['1.21.4', '1.20.6', '1.18.2'], cacheSeconds: 600};
+    if (seg.length === 3 && ['1.21.4', '1.20.6', '1.18.2'].includes(seg[2])) return artifact(seg[1], seg[2]);
+    fail(502, 'No supported release');
+  }
   if (seg.length === 3 && seg[0] === 'operations' && seg[2] === 'cancel' && method === 'POST') {
     if (!/^op-[a-f0-9]{32}$/.test(seg[1])) fail(400, 'Invalid game operation ID');
     const op = s.operation;
@@ -119,7 +129,10 @@ function handle(p, method, seg, b, raw, query, fail, later) {
     row(i);
     stopped(i);
     const settings = Object.fromEntries(fields.map((k) => [k, i[k]]));
-    Object.assign(i, validate({ ...settings, ...b }, i.id, s, fail));
+    const next = validate({ ...settings, ...b }, i.id, s, fail);
+    if (i.hasJar && next.software !== i.software) fail(400, 'Server software cannot change while a jar is installed');
+    if (i.installed && next.java < i.installed.javaMinimum) fail(400, 'Selected Java is below the installed server requirement');
+    Object.assign(i, next);
     return row(i);
   }
   if (seg.length === 1 && method === 'DELETE') {
@@ -131,6 +144,19 @@ function handle(p, method, seg, b, raw, query, fail, later) {
     if (s.attempts) delete s.attempts[i.id];
     s.operations = (s.operations || []).filter(op => op.instanceId !== i.id);
     return { ok: true };
+  }
+  if (seg.length === 2 && seg[1] === 'install' && method === 'POST') {
+    idle(); row(i); stopped(i);
+    if (i.hasJar || i.hasWorld) fail(400, 'Automatic installation requires an empty instance');
+    if (!i.acceptEula) fail(400, 'Accept the Minecraft EULA first');
+    if (!b || Object.keys(b).length !== 2 || !['1.21.4','1.20.6','1.18.2'].includes(b.version)) fail(400, 'Choose a release and checksum');
+    return queued('install Minecraft server', () => {
+      const a = artifact(i.software, b.version);
+      if (a.checksum !== b.checksum) throw new Error('Provider build changed; refresh and review the release');
+      if (i.java < a.javaMinimum) throw new Error('Select compatible Java first');
+      s.operation.bytes = 100; s.operation.total = 100;
+      i.installed = {schema: 1, ...a}; i.hasJar = true;
+    }, i.id);
   }
   if (seg.length === 2 && seg[1] === 'jar' && method === 'POST') {
     idle();
@@ -145,7 +171,7 @@ function handle(p, method, seg, b, raw, query, fail, later) {
       !raw.includes(Buffer.from('Main-Class:'))
     )
       fail(400, 'Upload a runnable server jar with a Main-Class');
-    i.hasJar = true;
+    i.hasJar = true; i.installed = null;
     return { ok: true };
   }
   if (seg.length === 2 && seg[1] === 'console') {

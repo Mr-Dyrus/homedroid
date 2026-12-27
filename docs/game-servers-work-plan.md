@@ -1,4 +1,4 @@
-# Game Servers: checklist sections and short development batches
+# Game Servers: checklist sections and implementation batches
 
 Planning reference: the user's 19-page **Lodestone — Exhaustive Technical & Feature Checklist**
 (`ChheckList.pdf`), read in full. Source baseline remains
@@ -7,7 +7,8 @@ claims must be checked against source before implementation. The PDF is an input
 not evidence that Homedroid already supports its contents.
 
 Current foundation: `c889f44`; completed coding sections: 1 (`fdcd048`), 2 (`47d9a75`),
-3 (`281164c`), 4 (`b4fedfa`), and 5 (see Git history for its checkpoint).
+3 (`281164c`), 4 (`b4fedfa`), and 5 (`22f898e`). The CI correction at `6cbde5e` passed
+GitHub tests/lint/APK in run `52113254580`. The user then authorized Sections 6–10 below.
 Implementation status and remaining validation gates are in [`game-servers.md`](game-servers.md).
 Launcher-derived features belong inside Homedroid, not a separate launcher app. These sections
 are source/automated-validation checkpoints, not claims of physical-device verification.
@@ -15,18 +16,20 @@ are source/automated-validation checkpoints, not claims of physical-device verif
 ## How the work is divided
 
 - **Area** means a logical subject such as backups, UI, versions or permissions.
-- **Section** means one small, independently reviewable development batch, targeting roughly
-  **30 minutes of active work**, including focused tests and notes. An entire area is not
-  expected to fit into 30 minutes.
+- **Section** means a coherent, independently reviewable implementation slice. After Section 5,
+  the user explicitly removed the 30-minute rule and authorized the next five sections (6–10).
+  Complete and validate those slices without a timer; do not continue to Section 11 automatically.
 - UI, API, validation and tests belong together where practical. We will not build all the UI
   first and leave its buttons disconnected until a later backend phase.
 - A section can finish a narrowly defined slice without completing its parent area. Its notes
   must distinguish implemented, automated-tested, device-tested and still pending.
-- Time is a planning target, not a guarantee. CI builds, provider outages, Android testing,
-  difficult recovery bugs and transport compatibility may take longer. If a slice is too large,
-  split it; do not remove safety checks or call unfinished functionality complete.
-- Full regression checks are a push gate. If they exceed the active-work budget, report the
-  additional wait rather than hiding it. Never push a known-broken slice just to meet a timer.
+- Time is not a completion criterion. Provider outages, Android testing, recovery bugs and
+  transport compatibility must remain visible. Never remove safety checks to meet a deadline.
+- Full regression checks are a push gate. Never push a known-broken slice.
+- Use the original Lodestone dashboard as a behavioral/layout reference for Game Servers:
+  a server library, selected-instance navigation, focused panels and staged creation. Adapt to
+  Android and the existing single-file dashboard, without importing its React runtime or assets.
+  Preserve Homedroid themes, orange dark-theme accent, accessibility and localization.
 
 ## Complete checklist grouping
 
@@ -425,7 +428,7 @@ JVM subprocess tests cover actual clean/failed exits, crash backoff and sibling 
 mock/browser tests do not host Minecraft. No Gradle/lint/APK or physical Android verification.
 Pushed as `fdcd048` to the working branch; no `main` merge or release. See the tracker for validation details.
 
-### Timebox guide
+### Historical Section 1 timebox guide (superseded after Section 5)
 
 | Active-work target | Work |
 | --- | --- |
@@ -530,8 +533,87 @@ compile, updated 1440/390/360 + PT-BR browser flow and 94-check general browser 
 Includes a 50-race concurrent operation admission/cancel test. Android/Gradle/lint/APK/device
 checks remain pending. User handoff: `docs/game-servers-test-batch-1.md`.
 
-Next candidate slice: provider/version and Java compatibility metadata (area C), scoped before
-coding; no automatic world-version downgrade or loader support is implied by the current batch.
+## Sections 6–10 — provider setup and focused Game Servers UI
+
+Authorized by the user after the green CI/APK handoff, with the 30-minute rule removed.
+The area candidates were not previously fixed section numbers. This batch groups them into
+five connected implementation slices; it does not mark all of areas B/C/D complete.
+
+### Section 6 — Paper release and stable-build metadata (area C)
+
+- Explicit authenticated catalogue and release resolution APIs, no calls from status polling.
+- Fill v3 `/projects/paper/versions` array parser, release ordering/filtering, authoritative Java
+  minimum from version metadata, highest **STABLE** build from `/builds` (never alpha/beta fallback).
+- Reuse Homedroid's existing strict Paper artifact/checksum parser; no legacy Paper module changes.
+- Bounded provider JSON (2 MiB/5000 entries), 10-minute monotonic cache with 16-entry retention,
+  explicit refresh, HTTP timeouts/deadline, redirects refused and useful provider failures.
+- Scope: choose a Minecraft release and resolve its newest stable build. Arbitrary historical
+  build selection, upstream support-status UI and additional loader catalogues remain backlog.
+
+### Section 7 — Vanilla manifest and server metadata (area C)
+
+- Canonical Mojang v2 manifest; only numeric modern release versions, not snapshots/old alpha/beta.
+- Manifest-published SHA-1 verification of version metadata before parsing its exact release ID,
+  declared Java, server size and content-addressed HTTPS URL. Server SHA-1 stays labelled SHA-1;
+  it is upstream integrity metadata over TLS, not a vendor signature or SHA-256 claim.
+- No fallback URL, redirect traversal, arbitrary URL input, or guessed downloads/checksums.
+- Provider fetching is injectable for deterministic success, failure, cache, refresh and bound tests.
+
+### Section 8 — Java requirement resolver and installed compatibility (area C)
+
+- Map declared minimums 17–25 to available native Alpine Java 17/21/25 packages. Reject missing,
+  fractional, legacy (<17) and future (>25) requirements rather than guessing success.
+- The guided flow recommends the smallest available major meeting that requirement. Existing
+  instance installation and later settings/start guards reject majors below recorded requirements.
+- Requirements are minimum checks, not a claim of plugin compatibility on every newer JVM.
+  Package/ABI availability still needs device testing. No Java emulation or desktop runtime bundles.
+- Uploaded jars have unknown compatibility/provenance; their manifest alone cannot infer a version.
+
+### Section 9 — verified first installation and provenance (area D)
+
+- A real serialized instance-scoped `install` job, queued cancellation, actual received-byte progress,
+  bounded result/error retention, service-owner guard before activation and explicit failure results.
+- Client sends only release + reviewed checksum. A changed resolved build must be reviewed again;
+  client-supplied URLs, paths, arguments and digests are never treated as download instructions.
+- Exact trusted HTTPS provider hosts/content-addressed URLs; no redirects; timeouts, five-minute
+  transfer budget, 256 MiB cap, disk preflight, exact length (where published), checksum and runnable
+  manifest validation. Writes stream to a synced same-directory stage, never directly to server.jar.
+- **Only empty stopped instances**: existing jars, properties, worlds or unrelated files refuse
+  automatic installation. Activation never starts/restarts any service or changes a world.
+- Metadata staged atomically first; jar activation is last. An interrupted metadata-only stage is
+  ignored without server.jar. Retry removes only recognized abandoned download stages. A manually
+  replaced jar clears managed metadata rather than retaining a false installed-version claim.
+- No automatic Java install, running cancellation, updates, world-version switching or rollback.
+  Those remain gated by subsequent backup/recovery milestones. Process-death/power-loss behavior
+  and actual provider/package downloads are not physically verified by local tests.
+
+### Section 10 — guided setup and Lodestone-inspired workspace (area B)
+
+- Three real steps: software/source/release; name/resources/policies; review/EULA/create.
+  Manual upload remains available; catalogue fetch is an explicit action with error/empty/retry UI.
+- Provider selection/refresh and late responses are modal-, request- and selected-phone scoped.
+  Polling preserves drafts; closing/switching phones invalidates late results. No inferred EULA.
+- Paper/Vanilla release review includes exact resolved build, declared Java and checksum algorithm.
+  Creation and queuing are distinct: a queue failure retains the stopped registration for retry.
+- Server library is separate from detail workspace. Local instance rail, real Overview/Console,
+  power/settings/provision controls, responsive fact grid and secondary manual-file/removal disclosure.
+  No placeholder tabs. Existing deep links, missing-instance recovery and console draft isolation stay.
+- EN/PT-BR/AR/RU/DE catalogue parity; RTL, large text, 1440/390/360 and zero-page-error browser checks.
+  Original Lodestone `InstanceViewLayout`, `InstanceCreateForm`, `InstanceCard` and provider sources
+  informed layout/behavior only. No upstream code/assets/React dependencies were copied.
+
+### Batch 2 source checkpoint validation
+
+- **616 Node tests**, **1156 standalone JVM tests**, all-production Kotlin compilation: passed.
+  Standalone tooling limitations remain as in previous checkpoints; GitHub Gradle/lint/APK is separate.
+- Both browser workflows passed: original lifecycle/upload/console/deep-link workflow and new
+  Paper/Vanilla setup/provider-failure/empty/retry/stale-response workflow. **94** general smoke
+  checks, zero issues. Screenshots reviewed at desktop/mobile; PT-BR and Arabic RTL exercised.
+- Live upstream requests are blocked by the workspace host allowlist. Parsers/transport/cache use
+  deterministic fixtures; browser installs are synthetic, not downloaded/executed jars.
+- GitHub checkpoint/build and physical testing are reported separately. Device checklist:
+  [`game-servers-test-batch-2.md`](game-servers-test-batch-2.md). Every device case starts NOT RUN.
+- Stop after Section 10 for user review/testing. No Section 11, main merge, PR or release authorized.
 
 ## Per-section closeout and GitHub workflow
 
@@ -546,6 +628,6 @@ When a section is authorized for implementation:
 6. No merge, release, new branch or automatic deployment is implied by a push.
 
 The user has authorized ongoing implementation and checkpoint pushes on the working branch.
-Continue across sections and report progress after roughly 30 minutes rather than waiting for
-approval after each section. Device testing is planned by the user after each five-section batch;
+The latest authorization covers Sections 6–10 without a 30-minute limit. Continue through that
+batch, then hand off for user review. Device testing is planned after each five-section batch;
 keep those checks pending until results are supplied. No main merge, PR or release is authorized.

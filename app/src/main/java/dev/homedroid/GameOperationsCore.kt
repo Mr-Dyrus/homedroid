@@ -7,13 +7,13 @@ import java.util.UUID
 /** One game job admitted at a time, with bounded in-memory results independent of global Jobs. */
 object GameOperationsCore {
     const val HISTORY_LIMIT = 32
-    enum class Kind { START, STOP, RESTART, RUNTIME }
+    enum class Kind { START, STOP, RESTART, RUNTIME, INSTALL }
     enum class State { QUEUED, RUNNING, CANCELLING, SUCCEEDED, FAILED, CANCELLED }
-    data class Operation(val id: String, val kind: Kind, val instanceId: String?, val java: Int?, val state: State, val error: String? = null) {
+    data class Operation(val id: String, val kind: Kind, val instanceId: String?, val java: Int?, val state: State, val error: String? = null, val bytes: Long = 0, val total: Long? = null) {
         fun json() = JSONObject().put("id", id).put("kind", kind.name.lowercase())
             .put("instanceId", instanceId ?: JSONObject.NULL).put("java", java ?: JSONObject.NULL)
             .put("state", state.name.lowercase()).put("error", error ?: JSONObject.NULL)
-            .put("cancellable", state == State.QUEUED)
+            .put("cancellable", state == State.QUEUED).put("bytes", bytes).put("total", total ?: JSONObject.NULL)
     }
     class Tracker {
         private var active: Operation? = null
@@ -28,6 +28,11 @@ object GameOperationsCore {
             require((kind == Kind.RUNTIME) == (instanceId == null))
             require(if (kind == Kind.RUNTIME) java in setOf(17, 21, 25) else java == null)
             return Operation("op-" + UUID.randomUUID().toString().replace("-", ""), kind, instanceId, java, State.QUEUED).also { active = it }
+        }
+        @Synchronized fun progress(id: String, bytes: Long, total: Long?) {
+            val op = active?.takeIf { it.id == id && it.state == State.RUNNING && it.kind == Kind.INSTALL } ?: return
+            require(bytes >= op.bytes && bytes <= GameServersCore.MAX_JAR && (total == null || total in bytes..GameServersCore.MAX_JAR))
+            active = op.copy(bytes = bytes, total = total)
         }
         /** A cancellation remains admitted until the executor acknowledges it: no unbounded no-op queue. */
         @Synchronized fun cancel(id: String): Boolean {

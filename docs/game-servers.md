@@ -53,24 +53,24 @@ upstream implementation. Do not silently change Homedroid's license.
 - Dashboard copy uses the existing EN/PT-BR/AR/RU/DE catalogue; native shortcut strings are in
   all ten Android catalogues. No unrelated visual redesign.
 
-### Current user flow
+### Current user flow (through Section 10)
 
-1. Start Homedroid, open **Game servers**, then **Create Minecraft server**.
-2. Name the instance and choose an unused TCP port (25566 is suggested so the existing Paper
-   module can retain 25565), Java version and heap limit. Read the Minecraft EULA and accept it
-   only if you agree. Consent is never inferred from another instance.
-3. Click **Install Java** if needed. Choose Java appropriate to the exact Minecraft jar you
-   intend to run. Availability depends on the device architecture and Alpine package branch;
-   installation failures are shown as failed jobs.
-4. Upload a trusted runnable Paper or Vanilla server `.jar`. It is executable code, not a
-   harmless data file. A runnable manifest does not establish authenticity or compatibility.
-5. Start the instance, inspect its console, then join its LAN IPv4 address and chosen port with
-   a matching Minecraft Java Edition client. Process `running` alone does not establish readiness.
-   The badge shows **Ready (server-reported)** only after a recognized current-attempt completion
-   line. **Running — readiness unconfirmed** is the fallback for unsupported output; inspect the
-   console. Server-reported readiness is not proof of network access, successful joins or plugin health.
-6. Stop before changing settings or replacing its jar. Back up worlds separately before changing
-   Minecraft versions; no automatic backups or downgrade safety exists in this milestone.
+1. Start Homedroid and open **Game servers → Create Minecraft server**.
+2. Choose Paper or Vanilla. For automatic first installation, select **Download a verified release**,
+   explicitly load releases and review the resolved stable build/Java requirement. For your own
+   trusted runnable jar, leave **Upload a trusted jar later** selected; no provider is contacted.
+3. Set name, unused port (25566 is suggested), heap and native Java major. Leave memory for Android.
+   Review the settings and EULA. Consent is never inferred from another instance. Downloading
+   requires explicit EULA acceptance; manual registration can remain unprovisioned without it.
+4. Create the instance. Download mode queues an independent verified **first** installation; it
+   never starts the server. If queue submission fails, the stopped registration remains for retry.
+   Existing jars/worlds/files cannot be automatically replaced. Manual mode keeps the previous
+   trusted-jar upload under **Manual jar and removal**. Jar uploads have unknown version provenance.
+5. Install the selected Java separately if needed, then explicitly Start. Package/ABI availability
+   depends on the phone and Alpine branch. Failures appear in the scoped operation result.
+6. Open details/console and join the LAN address with a matching Minecraft Java Edition client.
+   **Ready (server-reported)** is not proof of joins/network/plugin health; a live Java process alone
+   is not ready. Stop before editing. No automatic world upgrades/downgrades or backup/restore yet.
 
 Registry: `<filesDir>/game-servers/instances.json`, schema 1. Per-instance data:
 `<filesDir>/game-servers/mc-<32 hex digits>/`. Shared runtime binaries remain in the existing
@@ -98,6 +98,9 @@ the existing cluster proxy. Mutations retain the dashboard's same-origin/CSRF de
 | `PUT /<id>` | Patch stopped instance settings; reject unknown keys, invalid types and duplicate/reserved ports |
 | `DELETE /<id>?confirm=<id>` | Remove stopped instance's registration, retain data |
 | `POST /runtime` | Queue Java installation, body `{ "java": 17 | 21 | 25 }` |
+| `GET /catalog/{paper,vanilla}` | Explicit cached release list; `?refresh=1` forces refresh; provider errors return 502 |
+| `GET /catalog/{paper,vanilla}/<version>` | Resolve newest stable Paper build or exact Vanilla release, declared Java and verified source metadata |
+| `POST /<id>/install` | Queue empty-instance installation, body `{ "version": "1.21.4", "checksum": "<reviewed provider digest>" }`; actual bytes in scoped operation |
 | `POST /<id>/jar` | Raw, bounded runnable-jar upload; stopped instances only |
 | `POST /<id>/{start,stop,restart}` | Queue independent lifecycle job; returns an attributed operation ID; follow `pending` and operation results |
 | `POST /operations/<operation-id>/cancel` | Request cancellation only while queued; 409 for running, completed, unknown or already-cancelling jobs |
@@ -320,5 +323,39 @@ Build workflow result, not an older APK-only success, as the validation checkpoi
 
 Automatic GitHub builds produce APK artifacts separately from the checks job. A successful APK
 assembly alone is not a test/lint pass or proof of Android/proot/Minecraft runtime behavior.
-Device checks in the handoff remain NOT RUN until tested on a phone. No later feature sections
-are being implemented while this CI/APK handoff is in progress.
+Device checks in the handoff remain NOT RUN until tested on a phone. The corrected first-batch run `52113254580` passed both checks and APK assembly at `6cbde5e`.
+The user subsequently authorized Sections 6–10; that batch is described below.
+
+## Sections 6–10 checkpoint — provider setup and workspace
+
+Implemented scopes and exclusions are recorded in
+[the work plan](game-servers-work-plan.md#sections-6–10--provider-setup-and-focused-game-servers-ui).
+
+- Paper: Fill v3 version array and newest stable build, authoritative Java, SHA-256/source validation.
+- Vanilla: v2 manifest, version metadata SHA-1, exact release/server metadata and server SHA-1.
+- Provider JSON <=2 MiB, <=5000 entries, 10-minute/16-entry monotonic cache; explicit refresh;
+  connect/read/deadline bounds and no redirects. Never called from the periodic instance status API.
+- Java 17/21/25 minimum resolver; malformed/unsupported requirements fail closed. Recommended major
+  is selected in guided setup; package installation remains explicit. Minimum compatibility does
+  not prove arbitrary plugin/runtime compatibility. Uploaded jars remain unknown.
+- First installation only: empty/stopped guard, reviewed checksum match, disk preflight, bounded
+  streamed transfer, exact published size/digest, runnable manifest check, synced staging, metadata
+  then jar activation. `installed.json` is ignored without server.jar. Retry can clean recognized
+  interrupted stages; arbitrary existing files/worlds/jars refuse automatic activation.
+- Existing manual upload remains explicit and potentially version-changing; it clears managed
+  provenance before replacement. It is not an automatic safe downgrade or rollback mechanism.
+- `install` uses the existing one-admitted-job/queued-only cancellation model. Actual bytes/known
+  total are reported, not invented percentages. An installation never requests a process start.
+  Service owner is checked before activation. Running transfers are not actively cancellable.
+- Guided software/resources/review creation, explicit provider error/empty/retry states, no automatic
+  EULA consent; separate library/detail workspace with local instance navigation. No placeholder
+  panels, global redesign or upstream assets/code/framework. All five dashboard locales updated.
+- Automated validation: **616 Node**, **1156 standalone JVM**, all-production Kotlin compilation;
+  both optional feature browser workflows, desktop/390/360, PT-BR/Arabic/large text, **94** general
+  smoke checks, zero issues. Screenshots reviewed. GitHub checks/APK tracked separately at push.
+- Local network allowlist prevents live Mojang/Paper downloads. Deterministic parsers/cache/stream
+  tests do not prove live providers or Android/proot/Minecraft execution. Actual package installation,
+  phone ABI/lifecycle/resources, real client joins and world persistence remain **NOT RUN**.
+- New handoff: [Sections 6–10 device checklist](game-servers-test-batch-2.md). Fabric/Forge/NeoForge,
+  content/files/players/history, backup/restore, updates/version switching, accounts/sharing and
+  Connect remain backlog. No Section 11, merge into main, PR or release is implied.

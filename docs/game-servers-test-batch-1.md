@@ -1,12 +1,11 @@
 # Game Servers — first five coding sections: device test handoff
 
 Status: source checkpoints and automated checks completed; **device checks below are NOT RUN**.
-Use a build of the current `arena/c73f4fdb-homedroid` branch, including Section 5—not the older
-foundation APK. No APK was built or installed locally during this batch. Automatic push-triggered GitHub APK jobs
-have produced artifacts. Earlier checks failed on a stale navigation expectation; the corrected
-commit must pass its full checks before its APK is used as the validated handoff.
-Build/resource/lint and
-phone testing are separate gates from standalone Kotlin compilation and the simulated preview.
+Historical Sections 1–5 snapshot: use commit `6cbde5e` / successful GitHub run `52113254580`
+for that batch. Tests/lint and APK passed; no APK was installed locally. The user subsequently
+requested Sections 6–10; [batch 2](game-servers-test-batch-2.md) adds verified first downloads and
+guided setup. The backlog/flow wording below describes the earlier snapshot, not the latest branch.
+Phone tests remain separate from CI and simulated preview checks.
 
 ## What this batch includes
 

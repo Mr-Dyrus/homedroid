@@ -68,6 +68,7 @@ class GameServers private constructor(private val ctx: Context) {
             .put("requested", isRequested).put("state", run?.state ?: "stopped")
             .put("canEdit", GameServersCore.canEdit(isRequested, run))
             .put("readiness", d?.readiness?.status?.name?.lowercase() ?: "inactive")
+            .put("installed", GameInstallCore.installed(store.dir(i.id)) ?: JSONObject.NULL)
             .put("operation", operations.latest(i.id)?.json() ?: JSONObject.NULL)
     }
     @Synchronized fun ports(): Set<Int> = store.all().map { it.port }.toSet()
@@ -83,6 +84,15 @@ class GameServers private constructor(private val ctx: Context) {
     }
     fun handle(r: Request, seg: List<String>): Response = try {
         when {
+            seg.size in 2..3 && seg[0] == "catalog" && r.method == "GET" -> {
+                val software = GameCatalogCore.provider(seg[1])
+                if (seg.size == 3) GameCatalogCore.version(seg[2])
+                try {
+                    Response.json(if (seg.size == 2) GameCatalog.versions(software, r.query["refresh"] == "1")
+                        else GameCatalog.resolve(software, seg[2], r.query["refresh"] == "1").json())
+                } catch (e: Exception) { Response.error(502, e.message ?: "Server provider unavailable") }
+            }
+            seg.size == 2 && seg[1] == "install" && r.method == "POST" -> install(r, seg[0])
             seg.isEmpty() && r.method == "GET" -> synchronized(this) {
                 Response.json(JSONObject().put("schema", 1).put("address", Device.dashboardIpv4(ctx) ?: JSONObject.NULL).put("instances", JSONArray(store.all().map(::row)))
                     .put("pending", pending ?: JSONObject.NULL)
@@ -119,6 +129,10 @@ class GameServers private constructor(private val ctx: Context) {
                 val patch = r.json(8192)
                 patch.keys().forEach { key -> body.put(key, patch.get(key)) }
                 val next = GameServersCore.parse(body, old.id, store.all(), reserved())
+                if (store.jar(old.id).isFile) require(old.software == next.software) { "Server software cannot change while a jar is installed" }
+                GameInstallCore.installed(store.dir(old.id))?.let { meta ->
+                    require(GameCatalogCore.compatible(next.java, meta.getInt("javaMinimum"))) { "Selected Java is below the installed server requirement" }
+                }
                 store.prepare(next); store.save(store.all().map { if (it.id == next.id) next else it })
                 Response.json(row(next))
             }
@@ -150,6 +164,9 @@ class GameServers private constructor(private val ctx: Context) {
                         if (action != "stop") {
                             check(current.acceptEula) { "Accept the Minecraft EULA first" }
                             check(store.jar(id).isFile) { "Upload a runnable server jar first" }
+                            GameInstallCore.installed(store.dir(id))?.let { meta ->
+                                check(meta.getString("software") == current.software && GameCatalogCore.compatible(current.java, meta.getInt("javaMinimum"))) { "Installed server and Java settings are incompatible" }
+                            }
                             check(javaReady(current.java)) { "Install Java ${current.java} first" }
                             check(current.port !in reserved()) { "The game port conflicts with another Homedroid service" }
                             val otherRunning = daemon(current)?.isAlive() == true
@@ -169,6 +186,47 @@ class GameServers private constructor(private val ctx: Context) {
       catch (e: IllegalArgumentException) { Response.error(400, e.message ?: "Invalid game server request") }
       catch (e: org.json.JSONException) { Response.error(400, "Invalid game server request") }
       catch (e: IOException) { Response.error(500, e.message ?: "Game server storage failed") }
+
+    private fun install(r: Request, id: String): Response {
+        val body = r.json(2048)
+        require(body.length() == 2 && body.opt("version") is String && body.opt("checksum") is String) { "Choose a Minecraft release and its checksum" }
+        val version = GameCatalogCore.version(body.getString("version"))
+        val expected = body.getString("checksum")
+        require(Regex("[a-f0-9]{40}|[a-f0-9]{64}").matches(expected)) { "Invalid release checksum" }
+        synchronized(this) {
+            available(); val i = instance(id); stopped(i)
+            require(i.acceptEula) { "Accept the Minecraft EULA first" }
+            GameInstallCore.firstInstall(store.dir(id))
+            return queue(GameOperationsCore.Kind.INSTALL, "Install Minecraft server", lifecycleId = id) { owner ->
+                val current = synchronized(this) { instance(id).also { stopped(it) } }
+                val artifact = GameCatalog.resolve(current.software, version)
+                require(artifact.checksum == expected) { "Provider build changed; refresh and review the release before installing" }
+                require(GameCatalogCore.compatible(current.java, artifact.javaMinimum)) { "Select Java ${artifact.java} or newer before installing this release" }
+                val dir = store.dir(id)
+                GameInstallCore.recover(dir)
+                check(dir.usableSpace > GameServersCore.MAX_JAR + (128L shl 20)) { "Not enough free space for a server download" }
+                val temp = File.createTempFile(".game-download-", ".part", dir)
+                val connection = GameCatalog.connection(artifact.url)
+                try {
+                    check(connection.responseCode == 200) { "Server download returned HTTP ${connection.responseCode}; redirects are not followed" }
+                    require(connection.contentLengthLong <= GameServersCore.MAX_JAR) { "Server download is too large" }
+                    val total = artifact.size ?: connection.contentLengthLong.takeIf { it > 0 }
+                    val operationId = synchronized(this) { pendingOperationId!! }
+                    Jobs.line("Downloading ${artifact.software} ${artifact.version} (${artifact.build})")
+                    connection.inputStream.use { input -> temp.outputStream().use { out ->
+                        GameInstallCore.copyVerified(input, out, artifact) { bytes -> operations.progress(operationId, bytes, total) }
+                        out.fd.sync()
+                    } }
+                    synchronized(this) {
+                        check(ServerService.gameSession() === owner) { "The Homedroid service session ended" }
+                        stopped(instance(id))
+                        GameInstallCore.activate(dir, temp, artifact)
+                    }
+                    Jobs.line("Verified server installed. Install Java if needed, then start explicitly.")
+                } finally { connection.disconnect(); temp.delete() }
+            }
+        }
+    }
 
     private fun queue(kind: GameOperationsCore.Kind, title: String, lifecycleId: String? = null, java: Int? = null, work: (Any) -> Unit): Response = synchronized(this) {
         available()
@@ -216,7 +274,10 @@ class GameServers private constructor(private val ctx: Context) {
             val complete = temp.outputStream().use { out -> val ok = r.bodyTo(out); out.fd.sync(); ok }
             require(complete && temp.length() == r.length) { "The upload was cut off" }
             GameServersCore.checkJar(temp)
-            synchronized(this) { Files.move(temp.toPath(), store.jar(id).toPath(), ATOMIC_MOVE, REPLACE_EXISTING) }
+            synchronized(this) {
+                GameInstallCore.clearMetadata(dir) // Manual replacement has unknown version/provenance.
+                Files.move(temp.toPath(), store.jar(id).toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+            }
             return Response.ok()
         } finally { temp?.delete(); synchronized(this) { pending = null } }
     }

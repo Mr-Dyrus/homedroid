@@ -349,3 +349,64 @@ test('late command completion cannot clear an identical new draft after navigati
   complete({ok: true}); await submitted;
   assert.equal(input.value, 'say same text');
 });
+
+test('catalogues are explicit and polled status never performs provider I/O', () => {
+  const backend = fs.readFileSync('app/src/main/java/dev/homedroid/GameServers.kt', 'utf8');
+  const status = backend.slice(backend.indexOf('seg.isEmpty() && r.method == "GET"'), backend.indexOf('seg.size == 3 && seg[0] == "operations"'));
+  assert.doesNotMatch(status, /GameCatalog|connection\(|URL\(|alpine\.run/);
+  assert.match(backend, /GameInstallCore\.firstInstall/);
+  assert.match(backend, /artifact\.checksum == expected/);
+  assert.match(backend, /GameInstallCore\.clearMetadata\(dir\)/);
+  assert.match(backend, /GameCatalogCore\.compatible\(next\.java/);
+  const provider = fs.readFileSync('app/src/main/java/dev/homedroid/GameCatalog.kt', 'utf8');
+  assert.match(provider, /instanceFollowRedirects = false/);
+  assert.match(provider, /readTimeout = 15_000/);
+  assert.match(provider, /MAX_JSON/);
+  assert.doesNotMatch(provider, /schedule|Thread\(|Timer\(/);
+});
+test('setup has real steps, explicit provider loading, localized review and stale-request guards', () => {
+  assert.match(source, /data-gs-step="0"/); assert.match(source, /data-gs-step="1"/); assert.match(source, /data-gs-step="2"/);
+  assert.match(source, /target === node && dlg\.open/);
+  assert.match(source, /request !== state\.request/);
+  assert.match(source, /body:\{version: state\.artifact\.version, checksum: state\.artifact\.checksum\}/);
+  assert.match(source, /created = await api\('game-servers'/);
+  assert.doesNotMatch(source.slice(source.indexOf('function gsSetup'), source.indexOf('async function gsEdit')), /acceptEula.*checked = true/);
+  assert.match(source, /data\.operation\?\.instanceId === route\.id/);
+});
+test('mock verified installation is scoped, persists provenance and never requests a start', () => {
+  const f = mockGame(); f.instance.hasJar = false; f.instance.requested = false;
+  const release = f.call('GET', ['catalog', 'paper', '1.21.4']);
+  assert.equal(release.algorithm, 'SHA-256');
+  const result = f.call('POST', [f.id, 'install'], {version: release.version, checksum: release.checksum});
+  assert.equal(result.operation.kind, 'install'); assert.equal(result.operation.instanceId, f.id);
+  assert.throws(() => f.call('PUT', [f.id], {memoryMb: 2048}), /queued or running/);
+  f.jobs.shift()();
+  const installed = f.call('GET').instances[0];
+  assert.equal(installed.hasJar, true); assert.equal(installed.installed.version, release.version);
+  assert.equal(installed.requested, false); assert.equal(installed.state, 'stopped');
+  assert.equal(installed.operation.state, 'succeeded'); assert.equal(installed.operation.bytes, 100);
+  assert.throws(() => f.call('POST', [f.id, 'install'], {version:release.version,checksum:release.checksum}), /empty instance/);
+  assert.throws(() => f.call('PUT', [f.id], {java:17}), /below/);
+  assert.throws(() => f.call('PUT', [f.id], {software:'vanilla'}), /software cannot change/);
+});
+test('mock install checksum mismatch, Java mismatch and queued cancellation activate nothing', () => {
+  for (const mode of ['checksum','java','cancel']) {
+    const f = mockGame(); f.instance.hasJar = false; f.instance.requested = false;
+    if (mode === 'java') f.instance.java = 17;
+    const release = f.call('GET', ['catalog','paper','1.21.4']);
+    const result = f.call('POST', [f.id,'install'], {version: release.version, checksum: mode === 'checksum' ? 'b'.repeat(64) : release.checksum});
+    if (mode === 'cancel') f.call('POST', ['operations',result.operation.id,'cancel']);
+    f.jobs.shift()();
+    const row = f.call('GET').instances[0];
+    assert.equal(row.hasJar,false); assert.equal(row.requested,false);
+    assert.equal(row.operation.state, mode === 'cancel' ? 'cancelled' : 'failed');
+  }
+});
+test('mock automatic installation refuses missing EULA and existing world data', () => {
+  const f = mockGame(); f.instance.hasJar = false; f.instance.requested = false; f.instance.acceptEula = false;
+  const a = f.call('GET', ['catalog','vanilla','1.21.4']); assert.equal(a.algorithm,'SHA-1');
+  const body = {version:a.version,checksum:a.checksum};
+  assert.throws(() => f.call('POST', [f.id,'install'], body), /EULA/);
+  f.instance.acceptEula = true; f.instance.hasWorld = true;
+  assert.throws(() => f.call('POST', [f.id,'install'], body), /empty instance/);
+});
