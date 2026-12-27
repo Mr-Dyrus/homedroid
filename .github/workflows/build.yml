@@ -2,7 +2,7 @@ name: Build
 
 on:
   push:
-    branches: [main]
+    branches: [main, arena/c73f4fdb-homedroid]
   pull_request:
   workflow_dispatch:
 
