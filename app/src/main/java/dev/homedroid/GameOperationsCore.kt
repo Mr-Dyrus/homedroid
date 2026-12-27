@@ -48,6 +48,13 @@ object GameOperationsCore {
             check(op.state == State.RUNNING || (op.state == State.QUEUED && error != null))
             record(op.copy(state = if (error == null) State.SUCCEEDED else State.FAILED, error = error?.take(2048)))
         }
+        /** A new service cannot execute callbacks discarded by the old executor's shutdown. */
+        @Synchronized fun abandonQueued(error: String): String? {
+            val op = active ?: return null
+            if (op.state == State.RUNNING) return null // Keep admission until live work actually finishes.
+            record(op.copy(state = if (op.state == State.CANCELLING) State.CANCELLED else State.FAILED, error = if (op.state == State.CANCELLING) null else error.take(2048)))
+            return op.id
+        }
         @Synchronized fun forget(instanceId: String) { history.removeAll { it.instanceId == instanceId } }
         private fun record(op: Operation) {
             active = null

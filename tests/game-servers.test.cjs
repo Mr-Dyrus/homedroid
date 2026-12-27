@@ -264,3 +264,13 @@ test('cancel action uses the selected phone endpoint and recovers on rejection',
   assert.equal(calls[0][0], 'game-servers/operations/op-a/cancel'); assert.equal(calls[0][1].method, 'POST');
   assert.equal(button.disabled, false); assert.deepEqual(errors, ['Already running']);
 });
+
+test('game lifecycle jobs are bound to their admitting service and stale releases are identity guarded', () => {
+  const backend = fs.readFileSync('app/src/main/java/dev/homedroid/GameServers.kt', 'utf8');
+  const service = fs.readFileSync('app/src/main/java/dev/homedroid/ServerService.kt', 'utf8');
+  assert.match(backend, /pendingOperationId == id/);
+  assert.match(backend, /operations.abandonQueued/);
+  assert.match(backend, /ServerService.gameSession\(\) === owner/);
+  assert.match(service, /current !== service \|\| service.stopping/);
+  assert.match(backend, /if \(began\) Jobs.finish/);
+});

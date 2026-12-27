@@ -260,3 +260,27 @@ Completed source checkpoint; pushed separately after Section 1 under the user’
   are escaped/untranslated; operation kinds/states and cancellation guidance use all five web locales.
 - Validation: full Node **603 passed**, focused JVM **75 passed**, all-production standalone Kotlin
   compile, feature browser flow at 1440/390/360 plus PT-BR passed. No Gradle/lint/APK/device validation.
+
+### Section 4 checkpoint — service-session intent and queued recovery
+
+- Extracted Android-free `GameSessionCore`: saved autostart is sampled only at session begin;
+  explicit start/stop belongs to that session. Stopping an autostart instance does not silently
+  re-enable it until the next session. A new session discards previous manual-start intent.
+- Previous Supervisor terminal states cannot cancel a replacement session's initial starts;
+  absent daemons, backoff, incomplete cleanup and pending lifecycle targets retain intent.
+  Snapshot callers cannot mutate the manager's requested set.
+- A new service session attributes an interrupted queued operation as failed (or cancelled if
+  cancellation was already requested). Discarded/stale callbacks cannot release a newer job's
+  mutation guard. Running work retains admission until its actual completion/finally cleanup.
+- Lifecycle work captures the admitting service owner. Owner checks before intent mutation and
+  again on the reconcile worker prevent old callbacks from targeting a replacement service.
+  A callback rejected before beginning cannot finish/overwrite another global job.
+- This is not full transactional runtime-install rollback or Android lifecycle certification.
+  An already-running package operation may have partial side effects during service shutdown;
+  it remains non-cancellable and retains the game-operation guard until it returns. Broader
+  cross-service installer overlap, Android process death, screen-off/phantom-process behavior
+  and CPU/PSS measurements remain device/platform gates, not passed checks.
+- Automated coverage: **604 Node** and **84 focused JVM** tests plus all-production standalone
+  Kotlin compilation. New tests cover session reset/ownership/intent, stale queued recovery and
+  retaining running work. No new API or mock Android-session endpoint was added; browser mocks
+  do not simulate Android Service lifecycle. No Gradle/lint/APK/phone verification.

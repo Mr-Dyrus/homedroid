@@ -45,6 +45,20 @@ class GameOperationsCoreTest {
         assertEquals(GameOperationsCore.State.FAILED, t.latest(a)?.state)
         assertFalse(t.claim(op.id)); assertNull(t.current())
     }
+    @Test fun newSessionAbandonsQueuedCallbacksButNeverReleasesLiveWork() {
+        val t = GameOperationsCore.Tracker(); val old = t.enqueue(GameOperationsCore.Kind.START, a)
+        assertEquals(old.id, t.abandonQueued("Service ended")); assertFalse(t.claim(old.id))
+        assertEquals(GameOperationsCore.State.FAILED, t.latest(a)?.state)
+        val next = t.enqueue(GameOperationsCore.Kind.START, b); assertTrue(t.claim(next.id))
+        assertNull(t.abandonQueued("Service ended again")); assertEquals(next.id, t.current()?.id)
+        t.finish(old.id, "stale callback"); assertEquals(next.id, t.current()?.id)
+    }
+    @Test fun cancelledQueuedWorkStaysCancelledWhenSessionEnds() {
+        val t = GameOperationsCore.Tracker(); val old = t.enqueue(GameOperationsCore.Kind.START, a)
+        t.cancel(old.id); t.abandonQueued("Service ended")
+        assertEquals(GameOperationsCore.State.CANCELLED, t.latest(a)?.state)
+        assertNull(t.latest(a)?.error)
+    }
     @Test fun validatesTargetsAndRuntimeVersions() {
         for (work in listOf<() -> Unit>(
             { GameOperationsCore.Tracker().enqueue(GameOperationsCore.Kind.START) },

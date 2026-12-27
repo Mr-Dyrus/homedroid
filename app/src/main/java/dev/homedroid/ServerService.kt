@@ -165,10 +165,16 @@ class ServerService : Service() {
         fun submitJob(block: () -> Unit): java.util.concurrent.Future<*>? =
             current?.installer?.let { try { it.submit(block) } catch (_: java.util.concurrent.RejectedExecutionException) { null } }
 
-        /** Called only by a queued game job: serialize process changes on the existing worker. */
-        fun reconcileGameServers(forceRestart: Set<String> = emptySet()) {
-            val service = current ?: throw IOException("Homedroid is stopping")
-            service.reconcileSync(forceRestart)
+        /** Opaque owner token: a queued callback must never target a replacement Android service. */
+        internal fun gameSession(): Any? = current?.takeUnless { it.stopping }
+
+        /** Called only by a queued game job, bound to the service that admitted that job. */
+        fun reconcileGameServers(forceRestart: Set<String> = emptySet(), session: Any) {
+            val service = current?.takeIf { it === session && !it.stopping } ?: throw IOException("Homedroid service session ended")
+            service.submitWorkerSync {
+                if (current !== service || service.stopping) throw IOException("Homedroid service session ended")
+                service.reconcileSupervisor(forceRestart)
+            }
         }
 
         /** Queues a deploy of [id] whose error (or null) can be waited for; null if the service is off. */

@@ -16,28 +16,29 @@ class GameServers private constructor(private val ctx: Context) {
     private val paths = Paths(ctx)
     private val store = GameServersCore.Store(File(paths.root, "game-servers"))
     private val alpine = Alpine(ctx, paths)
-    private var wanted: MutableSet<String>? = null
+    private var session: GameSessionCore? = null
     private var pending: String? = null
     private val operations = GameOperationsCore.Tracker()
     // Protect the old terminal daemon until the queued lifecycle job has reconciled its replacement.
     private var lifecycleTarget: String? = null
-    private var priorSessionSupervisor: Supervisor? = null
+    private var pendingOperationId: String? = null
     /** A new Android foreground-service session starts only opted-in instances. */
     @Synchronized fun beginSession() {
-        wanted = store.all().filter { it.autoStart }.map { it.id }.toMutableSet()
-        // A previous service may still be finishing teardown; its terminal daemons are not this session's attempts.
-        priorSessionSupervisor = ServerService.supervisor
+        val autostart = store.all().filter { it.autoStart }.map { it.id }.toSet()
+        val state = session ?: GameSessionCore(autostart).also { session = it }
+        state.begin(autostart, ServerService.supervisor)
+        operations.abandonQueued("The previous Homedroid service session ended before this operation started")?.let(::releaseOperation)
     }
+    private fun intent(): GameSessionCore = session ?: GameSessionCore(store.all().filter { it.autoStart }.map { it.id }.toSet()).also { session = it }
     /** Call only while holding this manager's monitor; never acquire Supervisor's monitor here. */
-    private fun requested(): MutableSet<String> {
-        val ids = wanted ?: store.all().filter { it.autoStart }.map { it.id }.toMutableSet().also { wanted = it }
-        val supervisor = ServerService.supervisor
-        if (supervisor != null && supervisor !== priorSessionSupervisor) priorSessionSupervisor = null
-        val daemons = supervisor?.takeUnless { it === priorSessionSupervisor }?.daemons.orEmpty().associateBy { it.spec.name }
-        ids.removeAll { id ->
-            GameServersCore.clearRequest(runState(daemons["game-$id"]), lifecycleTarget == id)
-        }
-        return ids
+    private fun requested(): Set<String> {
+        val owner = ServerService.supervisor
+        val runs = owner?.daemons.orEmpty().filter { it.spec.name.startsWith("game-mc-") }
+            .associate { it.spec.name.removePrefix("game-") to runState(it)!! }
+        return intent().requested(owner, runs, lifecycleTarget)
+    }
+    private fun releaseOperation(id: String) {
+        if (pendingOperationId == id) { pending = null; lifecycleTarget = null; pendingOperationId = null }
     }
     private fun runState(d: Supervisor.Daemon?): GameServersCore.RunState? =
         d?.let { GameServersCore.RunState(it.state.name.lowercase(), it.isAlive()) }
@@ -125,7 +126,7 @@ class GameServers private constructor(private val ctx: Context) {
                 available(); val i = instance(seg[0]); stopped(i)
                 require(r.query["confirm"] == i.id) { "Confirm the instance ID" }
                 // Retain files, including the world. Destructive deletion/import comes with the recovery milestone.
-                store.save(store.all().filterNot { it.id == i.id }); requested().remove(i.id); operations.forget(i.id)
+                store.save(store.all().filterNot { it.id == i.id }); intent().stop(i.id); operations.forget(i.id)
                 Response.ok()
             }
             seg.size == 2 && seg[1] == "jar" && r.method == "POST" -> upload(r, seg[0])
@@ -142,8 +143,9 @@ class GameServers private constructor(private val ctx: Context) {
             seg.size == 2 && seg[1] in setOf("start", "stop", "restart") && r.method == "POST" -> {
                 val id = seg[0]; val action = seg[1]
                 synchronized(this) { instance(id) }
-                queue(GameOperationsCore.Kind.valueOf(action.uppercase()), "$action Minecraft server", lifecycleId = id) {
+                queue(GameOperationsCore.Kind.valueOf(action.uppercase()), "$action Minecraft server", lifecycleId = id) { owner ->
                     val i = synchronized(this) {
+                        check(ServerService.gameSession() === owner) { "The Homedroid service session ended" }
                         val current = instance(id)
                         if (action != "stop") {
                             check(current.acceptEula) { "Accept the Minecraft EULA first" }
@@ -153,11 +155,11 @@ class GameServers private constructor(private val ctx: Context) {
                             val otherRunning = daemon(current)?.isAlive() == true
                             if (!otherRunning) ServerSocket().use { it.reuseAddress = false; it.bind(InetSocketAddress(current.port)) }
                             store.prepare(current)
-                            requested().add(id)
-                        } else requested().remove(id)
+                            intent().want(id)
+                        } else intent().stop(id)
                         current
                     }
-                    ServerService.reconcileGameServers(if (action == "restart" || action == "start") setOf(i.service) else emptySet())
+                    ServerService.reconcileGameServers(if (action == "restart" || action == "start") setOf(i.service) else emptySet(), owner)
                 }
             }
             else -> Response.error(404, "No such game server endpoint")
@@ -168,29 +170,35 @@ class GameServers private constructor(private val ctx: Context) {
       catch (e: org.json.JSONException) { Response.error(400, "Invalid game server request") }
       catch (e: IOException) { Response.error(500, e.message ?: "Game server storage failed") }
 
-    private fun queue(kind: GameOperationsCore.Kind, title: String, lifecycleId: String? = null, java: Int? = null, work: () -> Unit): Response = synchronized(this) {
+    private fun queue(kind: GameOperationsCore.Kind, title: String, lifecycleId: String? = null, java: Int? = null, work: (Any) -> Unit): Response = synchronized(this) {
         available()
         val op = operations.enqueue(kind, lifecycleId, java)
-        pending = title; lifecycleTarget = lifecycleId
-        val submitted = ServerService.submitJob {
+        pending = title; lifecycleTarget = lifecycleId; pendingOperationId = op.id
+        val owner = ServerService.gameSession()
+        val submitted = if (owner == null) null else ServerService.submitJob {
             val claimed = synchronized(this) {
                 operations.claim(op.id).also { started ->
-                    if (!started && operations.current() == null) { pending = null; lifecycleTarget = null }
+                    if (!started) releaseOperation(op.id)
                 }
             }
             // Cancelled jobs do not touch global Jobs or interrupt a preceding install/daemon.
             if (claimed) {
                 var error: String? = null
-                try { Jobs.begin(title); work() } catch (e: Exception) { error = e.message ?: "Game server operation failed" }
+                var began = false
+                try {
+                    check(ServerService.gameSession() === owner) { "The Homedroid service session ended" }
+                    began = true; Jobs.begin(title); work(owner)
+                    check(ServerService.gameSession() === owner) { "The Homedroid service session ended during this operation" }
+                } catch (e: Exception) { error = e.message ?: "Game server operation failed" }
                 finally {
-                    try { Jobs.finish(error) }
-                    finally { synchronized(this) { operations.finish(op.id, error); pending = null; lifecycleTarget = null } }
+                    try { if (began) Jobs.finish(error) }
+                    finally { synchronized(this) { operations.finish(op.id, error); releaseOperation(op.id) } }
                 }
             }
         }
         if (submitted == null) {
             operations.finish(op.id, "Start Homedroid before managing game servers")
-            pending = null; lifecycleTarget = null
+            releaseOperation(op.id)
             throw Conflict("Start Homedroid before managing game servers")
         }
         Response.json(JSONObject().put("queued", true).put("operation", op.json()))

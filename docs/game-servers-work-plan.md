@@ -50,7 +50,8 @@ Candidate sections:
 2. Startup/shutdown/readiness observations, scoped to a process attempt, with anchored log parsing.
    Durable lifecycle-event history/replay is a separate later slice.
 3. Bounded/cancellable operation state with per-instance failure reporting.
-4. Android service-session/autostart tests and resource/lifecycle device checks.
+4. Service-session/autostart intent hardening and automated tests. Android resource/lifecycle
+   device checks remain a separate pending validation gate, not a completed coding section.
 
 Do not copy desktop lock-file flags, Tokio configuration or GPUI supervision literally into
 Android. Preserve the purpose using Homedroid's existing service/supervisor architecture.
@@ -492,6 +493,24 @@ instance A's failed result survives successful runtime/instance B work; retentio
 
 Validation: 603 Node and 75 focused JVM tests, standalone production Kotlin compile and feature
 browser workflow at 1440/390/360 plus PT-BR passed. No phone/Gradle/lint/APK verification.
+
+## Section 4 — session/autostart intent and stale queued-work recovery
+
+Scoped this section to the automated portion of area A's session work; phone resource/lifecycle
+measurements remain pending for the user's five-section test cycle, not counted as verified.
+
+Extracted a pure session-intent model and tests for opted-in startup, manual start/stop reset,
+old-Supervisor isolation, absent/restarting/live-cleanup states, queued-target protection and
+snapshot ownership. New service sessions fail discarded queued jobs without freeing admission
+for already-running work. Operation-ID guard prevents stale callbacks unlocking new work.
+Admitting-service identity is checked before lifecycle intent changes and on the reconcile worker.
+
+Acceptance: old/manual intent cannot leak into a new session; stopping autostart is respected
+within the current session; cancelled/discarded queue callbacks do not run or unlock replacements;
+old callbacks cannot reconcile a replacement service. Runtime side effects are not transactional.
+
+Validation: 604 Node, 84 focused JVM tests and standalone Kotlin compilation; no Android Service,
+phone screen-off/background behavior, real packages/Minecraft, resource metrics or APK validation.
 
 ## Per-section closeout and GitHub workflow
 
