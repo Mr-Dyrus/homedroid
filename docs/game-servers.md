@@ -38,8 +38,14 @@ upstream implementation. Do not silently change Homedroid's license.
   unchanged when no game is being stopped. A forced timeout or Android process death can still
   lose world data: this is not a transactional world-save guarantee.
 - Optional autostart on a new foreground-service session and crash-only restart policy. A clean
-  console-triggered exit is not automatically restarted. If an instance exits on its own, use
-  Stop to clear its requested state before editing or replacing files.
+  console-triggered exit is not automatically restarted. Once a terminal daemon has completed
+  cleanup, status/settings/jar checks and desired-spec reconciliation clear stale requested intent;
+  no extra Stop is needed. Queued lifecycle jobs, first-start intent and crash backoff are preserved.
+- The API's `canEdit` capability gates settings/jar/removal controls. An absent process alone is
+  not proof of safe editing: supervision must be terminal and its thread/process no longer alive.
+  Conflicting settings/file/lifecycle mutations remain blocked while a game operation is pending.
+  `pending` independently disables these UI actions; `canEdit` describes instance ownership.
+  Process running is not game-ready.
 - Dashboard copy uses the existing EN/PT-BR/AR/RU/DE catalogue; native shortcut strings are in
   all ten Android catalogues. No unrelated visual redesign.
 
@@ -81,7 +87,7 @@ the existing cluster proxy. Mutations retain the dashboard's same-origin/CSRF de
 
 | Method/path | Behavior |
 | --- | --- |
-| `GET /` | Local instance metadata, process states, LAN address, pending operation and job status; no provider I/O |
+| `GET /` | Local instance metadata, process states, requested intent, `canEdit`, LAN address, pending operation and job status; no provider I/O |
 | `POST /` | Create a stopped, unprovisioned instance |
 | `PUT /<id>` | Patch stopped instance settings; reject unknown keys, invalid types and duplicate/reserved ports |
 | `DELETE /<id>?confirm=<id>` | Remove stopped instance's registration, retain data |
@@ -120,7 +126,7 @@ physical Android Minecraft execution. Everything else remains explicit backlog.
 | Users and permissions (`auth`, `handlers/users.rs`) | Admin-only through Homedroid auth now; dedicated users/per-instance capabilities pending |
 | API keys / CLI compatibility (`handlers/api_keys.rs`) | Existing Homedroid admin tokens can call current routes; Lodestone API/CLI compatibility and scoped game tokens pending |
 | Connect / sharing (`core/src/connect`, `services/connect`) | LAN join address only; external opt-in service, Android transport/client compatibility and friends/invites pending |
-| Client pack / launcher-linked hosting (`handlers/server_content.rs`, `launcher_live.rs`, `minecraft_links.rs`) | Pending; Minecraft client launcher itself is not being ported into Homedroid |
+| Client pack / launcher-derived features (`handlers/server_content.rs`, `launcher_live.rs`, `minecraft_links.rs`, checklist §5) | Pending; user wants functions integrated into Homedroid, not a separate launcher. Android client execution/auth/rendering feasibility and platform adaptations require scoped investigation; see work plan area N |
 | Full route-by-route source inventory | In progress; this feature map is not a claim that every upstream file has been audited |
 
 Upstream currently advertises `macros=false` and `generic_instances=false` in
@@ -139,15 +145,18 @@ node --test tests/*.test.cjs
 ```
 
 - `GameServersCoreTest`: registry/types/ports/IDs, corruption/symlinks, EULA/file preservation,
-  bounded runnable-jar validation and independent argv.
+  bounded runnable-jar validation, independent argv, terminal/live ownership, queued-intent protection
+  and missing/first-start daemon behavior.
 - `SupervisorTest`: live JVM subprocess tests include console save-before-stop, unaffected sibling
-  process identity, nonblocking full console queue and no-restart policy.
+  process identity, nonblocking full console queue and no-restart policy. Section 1 additionally checks
+  non-restarting failed exits, crash backoff locks, and terminal edit/reconcile without resurrecting
+  the game or changing sibling Minecraft/unrelated service identities.
 - `tests/game-servers.test.cjs`: renderer/action/form contracts, escaping and integration guards.
 - `tests/dashboard-mock.test.cjs`: independent instances, provision/start/stop/console/edit/remove,
   invalid input and authentication. Mock hosting never runs Minecraft or downloaded code.
 - Optional browser flow: `tests/dashboard-mock/game-servers-check.cjs` (Playwright/Chromium), on a
-  **fresh** mock. Exercises two instances, runtime/jar flow, console, stop/edit/remove and PT-BR
-  at desktop/mobile sizes. Mock jar recognition is deliberately not the real ZIP validator.
+  **fresh** mock. Exercises two instances, runtime/jar flow, console-triggered clean exit unlocking
+  settings/jar without an extra Stop, edit/remove and PT-BR at desktop/mobile sizes. Mock jar recognition is deliberately not the real ZIP validator.
 
 Before marking this milestone device-verified: test on ARM64 Android with real Paper and Vanilla
 jars, two simultaneous instances, client join, chunk/world saves across stop/restart, app restart,
@@ -156,3 +165,16 @@ behavior and unchanged unrelated module PIDs. Measure idle/load CPU and PSS and 
 Minecraft versions and workload. Standalone Kotlin compilation/mock browser QA is not an APK build
 or a physical-device test. Complete parity remains blocked on the remaining checklist, not just
 these initial device checks.
+
+### Section 1 checkpoint — 2026-12-27
+
+- Full Node suite: **596 passed**, no failures/skips.
+- Focused JVM suite: **57 passed**, including real helper subprocesses (not Minecraft).
+- All-production standalone Kotlin compilation: passed against Android API 36; same generated R
+  stub and local-only explicit-Unit workaround in unchanged DeployOps as foundation validation.
+  This is **not** Gradle, resource/lint validation or an APK build.
+- Updated browser workflow: passed at 1440/390/360 widths plus PT-BR on the simulated API;
+  clean console exit unlocks Settings and jar upload. General browser smoke: **94 checks**, no issues.
+- No new runtime dependencies, Supervisor restart-model changes or Minecraft data migration.
+- Real Android/proot/Minecraft execution and on-device lifecycle/concurrency remain unverified.
+  Launcher-derived functions are desired integrated-app backlog, not implemented by Section 1.

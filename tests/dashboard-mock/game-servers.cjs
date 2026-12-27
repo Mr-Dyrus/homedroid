@@ -38,16 +38,21 @@ function validate(body, id, state, fail) {
 }
 function handle(p, method, seg, b, raw, query, fail, later) {
   const s = state(p),
-    row = (i) => ({ ...i, javaReady: s.java.has(i.java) });
+    row = (i) => {
+      // Simulate terminal intent cleanup, not actual process supervision.
+      if (i.state === 'stopped' && s.lifecycleTarget !== i.id) i.requested = false;
+      return { ...i, canEdit: !i.requested && i.state === 'stopped', javaReady: s.java.has(i.java) };
+    };
   const idle = () => {
     if (s.pending) fail(409, 'A game server operation is already queued or running');
   };
   const stopped = (i) => {
     if (i.requested || i.state !== 'stopped') fail(409, 'Stop this server first');
   };
-  const queued = (title, fn) => {
+  const queued = (title, fn, lifecycleId = null) => {
     idle();
     s.pending = title;
+    s.lifecycleTarget = lifecycleId;
     later(() => {
       try {
         fn();
@@ -56,6 +61,7 @@ function handle(p, method, seg, b, raw, query, fail, later) {
         s.error = e.message;
       } finally {
         s.pending = null;
+        s.lifecycleTarget = null;
       }
     }, 40);
     return { queued: true };
@@ -95,6 +101,7 @@ function handle(p, method, seg, b, raw, query, fail, later) {
   if (!i) fail(404, 'No such game server');
   if (seg.length === 1 && method === 'PUT') {
     idle();
+    row(i);
     stopped(i);
     const settings = Object.fromEntries(fields.map((k) => [k, i[k]]));
     Object.assign(i, validate({ ...settings, ...b }, i.id, s, fail));
@@ -102,6 +109,7 @@ function handle(p, method, seg, b, raw, query, fail, later) {
   }
   if (seg.length === 1 && method === 'DELETE') {
     idle();
+    row(i);
     stopped(i);
     if (query.get('confirm') !== i.id) fail(400, 'Confirm the instance ID');
     s.instances = s.instances.filter((x) => x !== i);
@@ -109,6 +117,7 @@ function handle(p, method, seg, b, raw, query, fail, later) {
   }
   if (seg.length === 2 && seg[1] === 'jar' && method === 'POST') {
     idle();
+    row(i);
     stopped(i);
     // The real backend checks ZipFile + a bounded manifest; this mock only recognizes a test marker.
     if (
@@ -135,6 +144,10 @@ function handle(p, method, seg, b, raw, query, fail, later) {
       if (i.state !== 'running') fail(409, 'The server console is not running');
       s.logs[i.id].push('> ' + b.command.replace(/^\//, ''));
       s.logs[i.id] = s.logs[i.id].slice(-200);
+      if (b.command.replace(/^\//, '').trim() === 'stop') {
+        i.state = 'stopped';
+        row(i);
+      }
       return { ok: true };
     }
   }
@@ -147,7 +160,7 @@ function handle(p, method, seg, b, raw, query, fail, later) {
       s.logs[i.id].push(
         i.requested ? 'Demo server process started (no real Minecraft process).' : 'Saving world; demo server stopped.',
       );
-    });
+    }, i.id);
   fail(404, 'No such game server endpoint');
 }
 module.exports = { handle };

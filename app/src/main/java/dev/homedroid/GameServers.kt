@@ -18,9 +18,28 @@ class GameServers private constructor(private val ctx: Context) {
     private val alpine = Alpine(ctx, paths)
     private var wanted: MutableSet<String>? = null
     private var pending: String? = null
+    // Protect the old terminal daemon until the queued lifecycle job has reconciled its replacement.
+    private var lifecycleTarget: String? = null
+    private var priorSessionSupervisor: Supervisor? = null
     /** A new Android foreground-service session starts only opted-in instances. */
-    @Synchronized fun beginSession() { wanted = store.all().filter { it.autoStart }.map { it.id }.toMutableSet() }
-    private fun requested(): MutableSet<String> = wanted ?: store.all().filter { it.autoStart }.map { it.id }.toMutableSet().also { wanted = it }
+    @Synchronized fun beginSession() {
+        wanted = store.all().filter { it.autoStart }.map { it.id }.toMutableSet()
+        // A previous service may still be finishing teardown; its terminal daemons are not this session's attempts.
+        priorSessionSupervisor = ServerService.supervisor
+    }
+    /** Call only while holding this manager's monitor; never acquire Supervisor's monitor here. */
+    private fun requested(): MutableSet<String> {
+        val ids = wanted ?: store.all().filter { it.autoStart }.map { it.id }.toMutableSet().also { wanted = it }
+        val supervisor = ServerService.supervisor
+        if (supervisor != null && supervisor !== priorSessionSupervisor) priorSessionSupervisor = null
+        val daemons = supervisor?.takeUnless { it === priorSessionSupervisor }?.daemons.orEmpty().associateBy { it.spec.name }
+        ids.removeAll { id ->
+            GameServersCore.clearRequest(runState(daemons["game-$id"]), lifecycleTarget == id)
+        }
+        return ids
+    }
+    private fun runState(d: Supervisor.Daemon?): GameServersCore.RunState? =
+        d?.let { GameServersCore.RunState(it.state.name.lowercase(), it.isAlive()) }
     private fun instance(id: String): GameServersCore.Instance {
         GameServersCore.checkId(id)
         return store.all().firstOrNull { it.id == id } ?: throw Missing()
@@ -30,7 +49,7 @@ class GameServers private constructor(private val ctx: Context) {
     private fun available() { if (pending != null) throw Conflict("A game server operation is already queued or running") }
     private fun daemon(i: GameServersCore.Instance) = ServerService.supervisor?.daemons?.firstOrNull { it.spec.name == i.service }
     private fun stopped(i: GameServersCore.Instance) {
-        if (i.id in requested() || daemon(i)?.isAlive() == true) throw Conflict("Stop this server before changing its files or settings")
+        if (!GameServersCore.canEdit(i.id in requested(), runState(daemon(i)))) throw Conflict("Stop this server before changing its files or settings")
     }
     private fun reserved(): Set<Int> {
         val cfg = Config(ctx)
@@ -40,17 +59,22 @@ class GameServers private constructor(private val ctx: Context) {
     }
     private fun javaReady(major: Int) = File(alpine.root, "usr/lib/jvm/java-$major-openjdk/bin/java").isFile
     private fun row(i: GameServersCore.Instance): JSONObject {
-        val d = daemon(i)
+        val isRequested = i.id in requested()
+        val run = runState(daemon(i))
         return i.json().put("hasJar", store.jar(i.id).isFile).put("javaReady", javaReady(i.java))
-            .put("requested", i.id in requested()).put("state", d?.state?.name?.lowercase() ?: "stopped")
+            .put("requested", isRequested).put("state", run?.state ?: "stopped")
+            .put("canEdit", GameServersCore.canEdit(isRequested, run))
     }
     @Synchronized fun ports(): Set<Int> = store.all().map { it.port }.toSet()
-    @Synchronized fun specs(): List<Spec> = store.all().filter { it.id in requested() && it.acceptEula && store.jar(it.id).isFile && javaReady(it.java) }.map { i ->
-        // The bind destination must exist even when Java was installed by a different module.
-        val mount = File(alpine.root, "srv/game")
-        check(mount.isDirectory || mount.mkdirs()) { "Cannot prepare the game server mount" }
-        Spec(i.service, alpine.daemonCommand(i.service, GameServersCore.argv(i), binds = listOf(store.dir(i.id).path to "/srv/game"), workdir = "/srv/game"),
-            alpine.processEnv(), interactive = true, stopCommand = "stop", stopGraceMs = 30_000, restartOnExit = i.restartOnCrash)
+    @Synchronized fun specs(): List<Spec> {
+        val ids = requested()
+        return store.all().filter { it.id in ids && it.acceptEula && store.jar(it.id).isFile && javaReady(it.java) }.map { i ->
+            // The bind destination must exist even when Java was installed by a different module.
+            val mount = File(alpine.root, "srv/game")
+            check(mount.isDirectory || mount.mkdirs()) { "Cannot prepare the game server mount" }
+            Spec(i.service, alpine.daemonCommand(i.service, GameServersCore.argv(i), binds = listOf(store.dir(i.id).path to "/srv/game"), workdir = "/srv/game"),
+                alpine.processEnv(), interactive = true, stopCommand = "stop", stopGraceMs = 30_000, restartOnExit = i.restartOnCrash)
+        }
     }
     fun handle(r: Request, seg: List<String>): Response = try {
         when {
@@ -108,7 +132,7 @@ class GameServers private constructor(private val ctx: Context) {
             seg.size == 2 && seg[1] in setOf("start", "stop", "restart") && r.method == "POST" -> {
                 val id = seg[0]; val action = seg[1]
                 synchronized(this) { instance(id) }
-                queue("$action Minecraft server") {
+                queue("$action Minecraft server", lifecycleId = id) {
                     val i = synchronized(this) {
                         val current = instance(id)
                         if (action != "stop") {
@@ -134,15 +158,15 @@ class GameServers private constructor(private val ctx: Context) {
       catch (e: org.json.JSONException) { Response.error(400, "Invalid game server request") }
       catch (e: IOException) { Response.error(500, e.message ?: "Game server storage failed") }
 
-    private fun queue(title: String, work: () -> Unit): Response = synchronized(this) {
-        available(); pending = title
+    private fun queue(title: String, lifecycleId: String? = null, work: () -> Unit): Response = synchronized(this) {
+        available(); pending = title; lifecycleTarget = lifecycleId
         val submitted = ServerService.submitJob {
             Jobs.begin(title)
             var error: String? = null
             try { work() } catch (e: Exception) { error = e.message ?: "Game server operation failed" }
-            finally { Jobs.finish(error); synchronized(this) { pending = null } }
+            finally { Jobs.finish(error); synchronized(this) { pending = null; lifecycleTarget = null } }
         }
-        if (submitted == null) { pending = null; throw Conflict("Start Homedroid before managing game servers") }
+        if (submitted == null) { pending = null; lifecycleTarget = null; throw Conflict("Start Homedroid before managing game servers") }
         Response.json(JSONObject().put("queued", true))
     }
     private fun upload(r: Request, id: String): Response {

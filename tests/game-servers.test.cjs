@@ -47,7 +47,7 @@ test('game servers registers a lazy page and independent entry points without a 
 test('instance cards escape server names and only enable start when provisioned and accepted', () => {
   const { context } = load();
   const cards = vm.runInContext(
-    `gsCards({instances: [{id:'mc-a', name:'<img src=x onerror=bad()>', software:'paper', port:25566, memoryMb:1024, java:21, state:'stopped', requested:false, acceptEula:false, hasJar:false, javaReady:false}]})`,
+    `gsCards({instances: [{id:'mc-a', name:'<img src=x onerror=bad()>', software:'paper', port:25566, memoryMb:1024, java:21, state:'stopped', canEdit:true, requested:false, acceptEula:false, hasJar:false, javaReady:false}]})`,
     context,
   );
   assert.match(cards, /&lt;img/);
@@ -58,7 +58,7 @@ test('instance cards escape server names and only enable start when provisioned 
   assert.match(cards, /translate="no"/);
   assert.match(cards, /data-gs-jar="mc-a"/);
   const busy = vm.runInContext(
-    `gsCards({pending:'upload',instances:[{id:'mc-a',name:'A',software:'paper',port:25566,memoryMb:1024,java:21,state:'stopped',requested:false,acceptEula:true,hasJar:true,javaReady:true}]})`,
+    `gsCards({pending:'upload',instances:[{id:'mc-a',name:'A',software:'paper',port:25566,memoryMb:1024,java:21,state:'stopped',canEdit:true,requested:false,acceptEula:true,hasJar:true,javaReady:true}]})`,
     context,
   );
   assert.match(busy, /data-op="start"[^>]*disabled/);
@@ -118,4 +118,62 @@ test('game operations are behind admin authorization and reuse the serialized in
   assert.match(backend, /ATOMIC_MOVE/);
   assert.match(backend, /stopped\(i\)/);
   assert.match(backend, /requested\(\) \/\/ Capture boot autostart/);
+});
+
+test('file controls require authoritative backend editability and stay locked during jobs', () => {
+  const { context } = load();
+  const card = (overrides, pending = null) => {
+    context.data = { pending, instances: [{ id: 'mc-a', name: 'A', software: 'paper', port: 25566, memoryMb: 1024, java: 21,
+      state: 'stopped', requested: false, canEdit: false, hasJar: true, javaReady: true, acceptEula: true, ...overrides }] };
+    return vm.runInContext('gsCards(data)', context);
+  };
+  for (const cards of [card({}), card({ state: 'backoff' }), card({ canEdit: true }, 'start Minecraft server')]) {
+    assert.match(cards, /data-gs-jar="mc-a"[^>]*disabled/);
+    assert.match(cards, /data-act="gsEdit"[^>]*disabled/);
+    assert.match(cards, /data-act="gsRemove"[^>]*disabled/);
+  }
+  const terminal = card({ canEdit: true });
+  assert.doesNotMatch(terminal, /data-gs-jar="mc-a"[^>]*disabled/);
+  assert.doesNotMatch(terminal, /data-act="gsEdit"[^>]*disabled/);
+});
+
+function mockGame() {
+  const { handle } = require('./dashboard-mock/game-servers.cjs');
+  const id = 'mc-' + 'a'.repeat(32);
+  const instance = { id, name: 'A', software: 'paper', port: 25566, memoryMb: 1024, java: 21,
+    state: 'stopped', requested: true, hasJar: true, acceptEula: true, autoStart: false, restartOnCrash: true };
+  const p = { gameServers: { instances: [instance], java: new Set([21]), logs: { [id]: [] }, pending: null } };
+  const jobs = [];
+  const call = (method, seg = [], body = {}, raw = null) => handle(p, method, seg, body, raw, new URLSearchParams(),
+    (status, message) => { throw Object.assign(new Error(message), { status }); }, (fn) => jobs.push(fn));
+  return { id, instance, call, jobs };
+}
+test('mock terminal exits unlock direct edits and jar replacement without a separate Stop', () => {
+  const { id, instance, call } = mockGame();
+  assert.equal(call('PUT', [id], { name: 'Edited terminal instance' }).canEdit, true);
+  assert.equal(instance.requested, false);
+  assert.equal(call('POST', [id, 'jar'], {}, Buffer.from('PK Main-Class: Test')).ok, true);
+  instance.state = 'running'; instance.requested = true;
+  call('POST', [id, 'console'], { command: '/stop' });
+  assert.equal(call('GET').instances[0].canEdit, true);
+  assert.equal(instance.requested, false);
+});
+test('mock queued start/restart preserves intent during polling and blocks conflicting changes', () => {
+  for (const action of ['start', 'restart']) {
+    const { id, instance, call, jobs } = mockGame();
+    assert.equal(call('POST', [id, action]).queued, true);
+    for (let j = 0; j < 10; j++) assert.equal(call('GET').instances[0].requested, true);
+    assert.throws(() => call('PUT', [id], { name: 'Unsafe' }), { status: 409 });
+    assert.throws(() => call('POST', [id, 'jar'], {}, Buffer.from('PK Main-Class: Test')), { status: 409 });
+    jobs.shift()();
+    assert.equal(instance.state, 'running'); assert.equal(call('GET').instances[0].canEdit, false);
+  }
+});
+test('mock crash backoff remains requested and rejects settings and uploads', () => {
+  const { id, instance, call } = mockGame();
+  instance.state = 'backoff';
+  const row = call('GET').instances[0];
+  assert.equal(row.requested, true); assert.equal(row.canEdit, false);
+  assert.throws(() => call('PUT', [id], { name: 'Unsafe' }), { status: 409 });
+  assert.throws(() => call('POST', [id, 'jar'], {}, Buffer.from('PK Main-Class: Test')), { status: 409 });
 });

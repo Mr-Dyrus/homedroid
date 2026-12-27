@@ -11730,7 +11730,7 @@ function gsValues(form) {
 function gsCards(data) {
   const busy = !!data.pending;
   return data.instances.map(i => {
-    const stopped = !i.requested && i.state === 'stopped';
+    const stopped = i.canEdit === true;
     const button = (op, text, disabled = false) => `<button class="btn sm" data-act="gsAction" data-op="${op}" data-id="${esc(i.id)}" ${disabled || busy ? 'disabled' : ''}>${esc(t(text))}</button>`;
     return `<article class="card pad stack"><div class="row wrap"><h2 class="grow" style="min-width:0;overflow-wrap:anywhere" translate="no">${esc(i.name)}</h2><span class="badge plain">${esc(t(i.state))}</span></div>
       <div class="hint"><span translate="no">Minecraft · ${esc(i.software)} · Java ${i.java} · ${i.memoryMb} MB</span></div>

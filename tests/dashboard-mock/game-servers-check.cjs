@@ -68,8 +68,12 @@ fs.mkdirSync(output, { recursive: true });
       if (width !== 360)
         await page.screenshot({ path: path.join(output, `game-servers-${width}.png`), fullPage: true });
     }
-    await card.locator('[data-op=stop]').click();
+    // A clean console exit must unlock files/settings without pressing the lifecycle Stop button.
+    await page.locator('#gsCommand').fill('stop');
+    await page.locator('#gsSend').click();
     await page.waitForFunction(() => document.querySelector('#gsList article .badge').textContent === 'stopped');
+    assert.equal(await card.locator('[data-act=gsEdit]').isEnabled(), true);
+    assert.equal(await card.locator('[data-gs-jar]').isEnabled(), true);
     await card.locator('[data-act=gsEdit]').click();
     await page.locator('#modalForm [name=memoryMb]').fill('2048');
     await page.locator('#modalForm button[type=submit]').click();
@@ -86,7 +90,7 @@ fs.mkdirSync(output, { recursive: true });
     assert.match(await page.locator('[data-view=game-servers] h1').innerText(), /Servidores de jogos/);
     assert.deepEqual(issues, []);
     console.log(
-      'PASS: create two instances, install runtime, upload jar, start, console, widths 1440/390/360, stop, edit, remove, PT-BR; zero page errors.',
+      'PASS: create two instances, install runtime, upload jar, start, console, widths 1440/390/360, clean console exit unlocks settings/jar, edit, remove, PT-BR; zero page errors.',
     );
   } finally {
     await browser.close();

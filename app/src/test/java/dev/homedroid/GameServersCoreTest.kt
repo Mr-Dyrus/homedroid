@@ -17,6 +17,37 @@ class GameServersCoreTest {
     private fun make() = GameServersCore.parse(body(), id, emptyList())
     private fun rejects(block: () -> Unit) { try { block(); fail("Expected rejection") } catch (_: IllegalArgumentException) { } }
     private fun store() = GameServersCore.Store(File(tmp.root, "games"))
+    @Test fun onlyReapedTerminalAttemptsClearIntent() {
+        assertTrue(GameServersCore.clearRequest(GameServersCore.RunState("stopped", false), false))
+        assertFalse(GameServersCore.clearRequest(GameServersCore.RunState("stopped", true), false))
+        for (state in listOf("starting", "running", "backoff", "unknown")) {
+            for (alive in listOf(false, true)) {
+                val run = GameServersCore.RunState(state, alive)
+                assertFalse(GameServersCore.clearRequest(run, false))
+                assertFalse(GameServersCore.canEdit(false, run))
+            }
+        }
+    }
+    @Test fun queuedStartAndRestartSurviveRepeatedStatusReadsOfOldAttempt() {
+        val old = GameServersCore.RunState("stopped", false)
+        var requested = true
+        repeat(100) { if (GameServersCore.clearRequest(old, lifecyclePending = true)) requested = false }
+        assertTrue(requested)
+        assertFalse(GameServersCore.canEdit(requested, old))
+        assertFalse(GameServersCore.clearRequest(GameServersCore.RunState("starting", false), false))
+        assertTrue(GameServersCore.clearRequest(old, false)) // Failed job releases the protection too.
+    }
+    @Test fun missingDaemonPreservesUnreconciledAutostartOrExplicitStart() {
+        assertFalse(GameServersCore.clearRequest(null, false))
+        assertFalse(GameServersCore.canEdit(true, null))
+        assertTrue(GameServersCore.canEdit(false, null))
+    }
+    @Test fun editsRequireBothReleasedIntentAndCompletedCleanup() {
+        val terminal = GameServersCore.RunState("stopped", false)
+        assertTrue(GameServersCore.canEdit(false, terminal))
+        assertFalse(GameServersCore.canEdit(true, terminal))
+        assertFalse(GameServersCore.canEdit(false, terminal.copy(alive = true)))
+    }
     @Test fun createsStableIndependentInstancesWithOptInDefaults() {
         val a = GameServersCore.create(body(), emptyList())
         val b = GameServersCore.create(body().put("port", 25567), listOf(a))

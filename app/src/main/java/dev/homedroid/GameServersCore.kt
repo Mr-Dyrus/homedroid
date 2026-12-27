@@ -16,6 +16,17 @@ object GameServersCore {
     const val MAX_INSTANCES = 32
     const val MAX_JAR = 256L * 1024 * 1024
     private val idPattern = Regex("mc-[a-f0-9]{32}")
+
+    /** A stopped label alone is not enough: shutdown cleanup may still own the files. */
+    data class RunState(val state: String, val alive: Boolean) {
+        val terminal: Boolean get() = state == "stopped" && !alive
+    }
+    /** Missing daemons can be awaiting first reconcile; never discard that start intent. */
+    fun clearRequest(run: RunState?, lifecyclePending: Boolean): Boolean =
+        !lifecyclePending && run?.terminal == true
+
+    fun canEdit(requested: Boolean, run: RunState?): Boolean =
+        !requested && (run == null || run.terminal)
     data class Instance(
         val id: String, val name: String, val software: String, val port: Int,
         val memoryMb: Int, val java: Int, val acceptEula: Boolean, val autoStart: Boolean,

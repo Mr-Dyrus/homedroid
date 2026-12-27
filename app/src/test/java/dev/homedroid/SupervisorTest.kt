@@ -155,6 +155,52 @@ class SupervisorTest {
         assertTrue(isAlive(otherPid))
     }
 
+    private fun gameRun(d: Supervisor.Daemon) = GameServersCore.RunState(d.state.name.lowercase(), d.isAlive())
+
+    private fun awaitGameTerminal(d: Supervisor.Daemon) {
+        val deadline = System.nanoTime() + 5_000_000_000L
+        while (!gameRun(d).terminal && System.nanoTime() < deadline) Thread.sleep(10)
+        assertTrue("daemon must finish cleanup and its supervision thread", gameRun(d).terminal)
+    }
+
+    @Test fun terminalEditAndUnrelatedReconcileDoNotResurrectGameOrRestartSiblings() {
+        val game = helperSpec("game-edit", mode = "console").copy(interactive = true)
+        val sibling = helperSpec("other-minecraft", mode = "console").copy(interactive = true)
+        val unrelated = helperSpec("unrelated-service")
+        val sv = newSupervisor(listOf(game, sibling, unrelated)).also { it.start() }
+        val d = daemon(sv, game.name); awaitReadyPid(d)
+        val siblingDaemon = daemon(sv, sibling.name); val siblingPid = awaitReadyPid(siblingDaemon)
+        val otherDaemon = daemon(sv, unrelated.name); val otherPid = awaitReadyPid(otherDaemon)
+        assertTrue(d.sendCommand("stop")); awaitGameTerminal(d)
+        val requested = !GameServersCore.clearRequest(gameRun(d), false)
+        assertFalse(requested); assertTrue(GameServersCore.canEdit(requested, gameRun(d)))
+        // An edited command would restart the terminal daemon if stale intent entered desired.
+        val edited = game.copy(command = game.command + "edited")
+        val plan = sv.reconcile((if (requested) listOf(edited) else emptyList()) + sibling + unrelated)
+        assertTrue(plan.toStart.isEmpty()); assertEquals(listOf(game.name), plan.toStop)
+        assertSame(siblingDaemon, daemon(sv, sibling.name)); assertEquals(siblingPid, awaitReadyPid(siblingDaemon))
+        assertSame(otherDaemon, daemon(sv, unrelated.name)); assertEquals(otherPid, awaitReadyPid(otherDaemon))
+    }
+
+    @Test fun failedNonRestartingAttemptReleasesIntentAndFileLock() {
+        val game = helperSpec("failed-game", mode = "exit3").copy(interactive = true, restartOnExit = false)
+        val sv = newSupervisor(listOf(game)).also { it.start() }
+        val d = daemon(sv, game.name); awaitReadyPid(d); awaitGameTerminal(d)
+        assertTrue(GameServersCore.clearRequest(gameRun(d), false))
+        assertTrue(GameServersCore.canEdit(false, gameRun(d)))
+    }
+
+    @Test fun crashBackoffRetainsIntentAndBlocksFileChanges() {
+        val game = helperSpec("crashing-game", mode = "exit3").copy(interactive = true, restartOnExit = true)
+        val sv = newSupervisor(listOf(game)).also { it.start() }
+        val d = daemon(sv, game.name); awaitReadyPid(d)
+        val deadline = System.nanoTime() + 5_000_000_000L
+        while (d.state != Supervisor.State.BACKOFF && System.nanoTime() < deadline) Thread.sleep(10)
+        assertEquals(Supervisor.State.BACKOFF, d.state)
+        assertFalse(GameServersCore.clearRequest(gameRun(d), false))
+        assertFalse(GameServersCore.canEdit(false, gameRun(d)))
+    }
+
     @Test fun consoleWritesAreBoundedAndNonBlockingForChildThatDoesNotRead() {
         val game = helperSpec("blocked-input").copy(interactive = true)
         val sv = newSupervisor(listOf(game)).also { it.start() }
