@@ -108,7 +108,9 @@ class FileBrowser(private val ctx: Context, private val paths: Paths) {
                 }
                 if (to.exists()) return Response.error(409, "${to.name} already exists")
                 to.parentFile?.mkdirs()
-                if (!f.renameTo(to)) return Response.error(500, "could not move ${f.name}")
+                try { FilePublication.publish(f, to) } catch (_: java.nio.file.FileAlreadyExistsException) {
+                    return Response.error(409, "${to.name} already exists")
+                }
                 Response.ok()
             }
             "DELETE" to null -> {
@@ -243,20 +245,16 @@ class FileBrowser(private val ctx: Context, private val paths: Paths) {
         if (f.exists() && r.query["overwrite"] != "1") return Response.error(409, "${f.name} already exists")
         val parent = f.parentFile!!.also { it.mkdirs() }
         if (r.length > parent.usableSpace) return Response.error(507, "not enough space for ${f.name}")
-        val part = File(parent, ".${f.name}.upload")
-        val complete = try {
-            part.outputStream().use(r::bodyTo)
-        } catch (e: IOException) {
+        val part = Files.createTempFile(parent.toPath(), ".upload-", ".part").toFile()
+        try {
+            if (!part.outputStream().use(r::bodyTo)) return Response.error(400, "upload of ${f.name} was cut off")
+            try {
+                FilePublication.publish(part, f, overwrite = r.query["overwrite"] == "1")
+            } catch (_: java.nio.file.FileAlreadyExistsException) {
+                return Response.error(409, "${f.name} already exists")
+            }
+        } finally {
             part.delete()
-            throw e
-        }
-        if (!complete) {
-            part.delete()
-            return Response.error(400, "upload of ${f.name} was cut off")
-        }
-        if (!part.renameTo(f)) {
-            part.delete()
-            return Response.error(500, "could not save ${f.name}")
         }
         return Response.json(JSONObject().put("ok", true), 201)
     }
@@ -289,7 +287,7 @@ class FileBrowser(private val ctx: Context, private val paths: Paths) {
         val move = body.optBoolean("move")
         val t = Transfers.start(dest.name, src.name, move)
         Thread({
-            val tmp = File(dest.parentFile, ".${dest.name}.transfer")
+            var staging: File? = null
             try {
                 val q = "?path=${URLEncoder.encode(srcPath, "UTF-8")}"
                 val (status, size) = cluster.peerJson(src, "GET", "/api/files/$srcRoot/pack$q&size=1")
@@ -297,20 +295,24 @@ class FileBrowser(private val ctx: Context, private val paths: Paths) {
                 t.total = size.optLong("bytes")
                 dest.parentFile!!.mkdirs()
                 if (t.total > dest.parentFile!!.usableSpace) throw IOException("not enough space here for ${dest.name}")
+                val stage = Files.createTempDirectory(dest.parentFile!!.toPath(), ".transfer-").toFile()
+                staging = stage
+                val tmp = File(stage, "payload")
                 cluster.peerStream(src, "/api/files/$srcRoot/pack$q").use { res ->
                     if (res.status != 200) throw IOException("${src.name} answered ${res.status}")
                     AppArchive.read(listOf(AppArchive.Root("f", tmp)), res.body) { t.done = it }
                 }
-                if (Files.exists(dest.toPath(), LinkOption.NOFOLLOW_LINKS) || !tmp.renameTo(dest)) throw IOException("could not save ${dest.name}")
+                FilePublication.publish(tmp, dest)
                 if (move) {
                     val (st, o) = cluster.peerJson(src, "DELETE", "/api/files/$srcRoot$q")
                     if (st != 200) throw IOException("copied, but couldn't delete it on ${src.name}: ${o.optString("error")}")
                 }
                 t.state = "done"
             } catch (e: Exception) {
-                if (Files.exists(tmp.toPath(), LinkOption.NOFOLLOW_LINKS)) try { deleteTree(tmp.toPath()) } catch (_: IOException) {}
                 t.error = e.message ?: e.javaClass.simpleName
                 t.state = "failed"
+            } finally {
+                staging?.let { try { deleteTree(it.toPath()) } catch (_: IOException) {} }
             }
         }, "file-transfer").apply { isDaemon = true; start() }
         return Response.json(t.json())

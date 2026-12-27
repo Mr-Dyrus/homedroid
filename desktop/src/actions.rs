@@ -337,13 +337,24 @@ fn quoted(word: &str) -> String {
 }
 /// Runs [action]. [confirm] is asked before anything that starts a process
 /// ([starts_process]); false refuses it.
+#[cfg(test)]
 pub fn execute(
     action: &Action,
     input: &mut Option<Box<dyn Input>>,
     allow: bool,
     confirm: &dyn Fn(&str) -> bool,
 ) -> io::Result<()> {
-    action.validate(allow)?;
+    execute_checked(action, input, &|| Ok(allow), confirm)
+}
+
+/// Rechecks pairing and local permissions before each step and throughout delays.
+pub fn execute_checked(
+    action: &Action,
+    input: &mut Option<Box<dyn Input>>,
+    permission: &dyn Fn() -> io::Result<bool>,
+    confirm: &dyn Fn(&str) -> bool,
+) -> io::Result<()> {
+    action.validate(permission()?)?;
     if dry_run() && !matches!(action, Action::Sequence { .. }) {
         eprintln!("[dry-run] {action:?}");
         return Ok(());
@@ -353,6 +364,8 @@ pub fn execute(
             return Err(invalid("Refused on this computer"));
         }
     }
+    // Confirmation may have stayed open while the user unpaired or changed permissions.
+    action.validate(permission()?)?;
     match action {
         Action::Open { target } => open(target),
         Action::Launch { path, args } => {
@@ -382,8 +395,16 @@ pub fn execute(
         }
         Action::Sequence { steps } => {
             for s in steps {
-                std::thread::sleep(Duration::from_millis(s.delay_ms));
-                execute(&s.action, input, allow, confirm)?;
+                let deadline = std::time::Instant::now() + Duration::from_millis(s.delay_ms);
+                loop {
+                    permission()?;
+                    let left = deadline.saturating_duration_since(std::time::Instant::now());
+                    if left.is_zero() {
+                        break;
+                    }
+                    std::thread::sleep(left.min(Duration::from_millis(25)));
+                }
+                execute_checked(&s.action, input, permission, confirm)?;
             }
             Ok(())
         }
@@ -401,6 +422,7 @@ pub fn execute(
                 ),
                 Action::Key { key: k, repeat } => {
                     for _ in 0..*repeat {
+                        permission()?;
                         i.chord(&[key(k)?])?;
                     }
                     Ok(())
@@ -415,6 +437,14 @@ pub fn execute(
 }
 /// Minimal quoted argument splitting, deliberately without shell expansion.
 fn split_command(s: &str) -> io::Result<Vec<String>> {
+    if cfg!(windows) {
+        split_windows_command(s)
+    } else {
+        split_posix_command(s)
+    }
+}
+
+fn split_posix_command(s: &str) -> io::Result<Vec<String>> {
     let mut out = Vec::new();
     let mut word = String::new();
     let mut quote = None;
@@ -452,6 +482,59 @@ fn split_command(s: &str) -> io::Result<Vec<String>> {
         return Err(invalid("empty command"));
     }
     Ok(out)
+}
+/// Windows CRT-style argument quoting: backslashes are literal except immediately before
+/// a double quote. Single quotes are ordinary characters, not POSIX quoting.
+fn split_windows_command(s: &str) -> io::Result<Vec<String>> {
+    let mut chars = s.chars().peekable();
+    let mut args = Vec::new();
+    while chars.peek().is_some() {
+        while chars.peek().is_some_and(|c| c.is_whitespace()) {
+            chars.next();
+        }
+        if chars.peek().is_none() {
+            break;
+        }
+        let mut word = String::new();
+        let mut quoted = false;
+        while let Some(&c) = chars.peek() {
+            if c.is_whitespace() && !quoted {
+                break;
+            }
+            let mut slashes = 0;
+            while chars.peek() == Some(&'\\') {
+                slashes += 1;
+                chars.next();
+            }
+            if chars.peek() == Some(&'"') {
+                word.extend(std::iter::repeat_n('\\', slashes / 2));
+                chars.next();
+                if slashes % 2 == 1 {
+                    word.push('"');
+                } else if quoted && chars.peek() == Some(&'"') {
+                    word.push('"');
+                    chars.next();
+                } else {
+                    quoted = !quoted;
+                }
+            } else {
+                word.extend(std::iter::repeat_n('\\', slashes));
+                match chars.peek() {
+                    None => break,
+                    Some(c) if c.is_whitespace() && !quoted => break,
+                    _ => word.push(chars.next().unwrap()),
+                }
+            }
+        }
+        if quoted {
+            return Err(invalid("unclosed command quote"));
+        }
+        args.push(word);
+    }
+    if args.is_empty() || args[0].is_empty() {
+        return Err(invalid("empty command"));
+    }
+    Ok(args)
 }
 #[cfg(test)]
 mod doc_tests {
@@ -631,9 +714,152 @@ mod tests {
     #[test]
     fn commands() {
         assert_eq!(
-            split_command("app 'hello world' \"\" a\\ b").unwrap(),
+            split_posix_command("app 'hello world' \"\" a\\ b").unwrap(),
             ["app", "hello world", "", "a b"]
         );
-        assert!(split_command("'oops").is_err());
+        assert!(split_posix_command("'oops").is_err());
+    }
+}
+
+#[cfg(test)]
+mod regression_tests {
+    use super::*;
+    use std::sync::{
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+        Arc,
+    };
+
+    struct CountingInput(Arc<AtomicUsize>);
+    impl Input for CountingInput {
+        fn chord(&mut self, _: &[Key]) -> io::Result<()> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+        fn text(&mut self, _: &str) -> io::Result<()> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+        fn mouse(&mut self, _: &str, _: i32, _: i32, _: i32) -> io::Result<()> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn windows_paths_and_crt_quoting_preserve_argument_boundaries() {
+        assert_eq!(
+            split_windows_command(
+                r#""C:\Program Files\app.exe" "" C:\Temp\file.txt "C:\folder\\" "say \"hello\"""#
+            )
+            .unwrap(),
+            [
+                r"C:\Program Files\app.exe",
+                "",
+                r"C:\Temp\file.txt",
+                "C:\\folder\\",
+                "say \"hello\""
+            ]
+        );
+        assert_eq!(
+            split_windows_command(r"app \\server\share\file C:\trailing\").unwrap(),
+            ["app", r"\\server\share\file", r"C:\trailing\"]
+        );
+        assert!(split_windows_command("\"unclosed").is_err());
+        assert!(split_windows_command("\"\" arg").is_err());
+    }
+
+    #[test]
+    fn unpairing_interrupts_a_delay_before_the_next_input_step() {
+        let active = Arc::new(AtomicBool::new(true));
+        let cancel = active.clone();
+        let task = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(40));
+            cancel.store(false, Ordering::SeqCst);
+        });
+        let calls = Arc::new(AtomicUsize::new(0));
+        let mut input: Option<Box<dyn Input>> = Some(Box::new(CountingInput(calls.clone())));
+        let action = Action::Sequence {
+            steps: vec![Step {
+                delay_ms: 10_000,
+                action: Action::Key {
+                    key: "a".into(),
+                    repeat: 1,
+                },
+            }],
+        };
+        let start = std::time::Instant::now();
+        let result = execute_checked(
+            &action,
+            &mut input,
+            &|| {
+                if active.load(Ordering::SeqCst) {
+                    Ok(true)
+                } else {
+                    Err(invalid("unpaired"))
+                }
+            },
+            &|_| true,
+        );
+        task.join().unwrap();
+        assert_eq!(result.unwrap_err().to_string(), "unpaired");
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+        assert!(start.elapsed() < Duration::from_secs(2));
+    }
+
+    #[test]
+    fn disabling_commands_between_steps_is_enforced_without_confirmation() {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let mut input: Option<Box<dyn Input>> = Some(Box::new(CountingInput(calls.clone())));
+        let action = Action::Sequence {
+            steps: vec![
+                Step {
+                    delay_ms: 0,
+                    action: Action::Key {
+                        key: "a".into(),
+                        repeat: 1,
+                    },
+                },
+                Step {
+                    delay_ms: 0,
+                    action: Action::Launch {
+                        path: "/nonexistent/never-start".into(),
+                        args: vec![],
+                    },
+                },
+            ],
+        };
+        let result = execute_checked(
+            &action,
+            &mut input,
+            &|| Ok(calls.load(Ordering::SeqCst) == 0),
+            &|_| true,
+        );
+        assert!(result.unwrap_err().to_string().contains("disabled"));
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn permission_is_checked_again_after_confirmation() {
+        let active = AtomicBool::new(true);
+        let action = Action::Launch {
+            path: "/nonexistent/never-start".into(),
+            args: vec![],
+        };
+        let result = execute_checked(
+            &action,
+            &mut None,
+            &|| {
+                if active.load(Ordering::SeqCst) {
+                    Ok(true)
+                } else {
+                    Err(invalid("unpaired"))
+                }
+            },
+            &|_| {
+                active.store(false, Ordering::SeqCst);
+                true
+            },
+        );
+        assert_eq!(result.unwrap_err().to_string(), "unpaired");
     }
 }

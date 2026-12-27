@@ -121,12 +121,19 @@ impl App {
     fn replace_config(&self, c: Config) {
         let mut old = lock(&self.config);
         let reconnect = old.token != c.token || old.address != c.address;
+        let cancel = reconnect
+            || old.allow_commands != c.allow_commands
+            || old.ask_before_commands != c.ask_before_commands;
+        if cancel {
+            self.generation.fetch_add(1, Ordering::SeqCst);
+        }
         *old = c;
         drop(old);
-        if reconnect {
-            self.generation.fetch_add(1, Ordering::SeqCst);
-            self.camera_generation.fetch_add(1, Ordering::SeqCst);
+        if cancel {
             Self::close(&self.event_socket);
+        }
+        if reconnect {
+            self.camera_generation.fetch_add(1, Ordering::SeqCst);
             Self::close(&self.camera_socket);
             lock(&self.stats).connection = "Reconnecting".into();
             self.clear_frame();
@@ -312,9 +319,20 @@ impl App {
                         Err(invalid(d.3.clone()))
                     }
                 } else {
-                    let (allow, ask, phone) = {
+                    let (ask, phone) = {
                         let c = lock(&worker.config);
-                        (c.allow_commands, c.ask_before_commands, c.phone.clone())
+                        (c.ask_before_commands, c.phone.clone())
+                    };
+                    let permission = || {
+                        let c = lock(&worker.config);
+                        if worker.generation.load(Ordering::SeqCst) != work.generation
+                            || c.token != work.config.token
+                        {
+                            return Err(invalid(
+                                "Action cancelled: pairing or permissions changed",
+                            ));
+                        }
+                        Ok(c.allow_commands)
                     };
                     let confirm = |what: &str| {
                         if !ask {
@@ -334,7 +352,9 @@ impl App {
                     } else {
                         serde_json::from_value::<Action>(work.value.clone())
                             .map_err(|e| invalid(format!("unsupported action: {e}")))
-                            .and_then(|a| actions::execute(&a, &mut input, allow, &confirm))
+                            .and_then(|a| {
+                                actions::execute_checked(&a, &mut input, &permission, &confirm)
+                            })
                     };
                     done.push_back((
                         key.0,
@@ -641,6 +661,20 @@ mod tests {
         });
         rx.recv_timeout(Duration::from_secs(2))
             .expect("deadlocked: did not return within two seconds")
+    }
+
+    #[test]
+    fn local_permission_changes_cancel_actions_without_restarting_the_webcam() {
+        let app = App::new(Config::default(), Options::default(), false).unwrap();
+        let mut config = lock(&app.config).clone();
+        config.allow_commands = true;
+        app.replace_config(config.clone());
+        assert_eq!(app.generation.load(Ordering::SeqCst), 1);
+        assert_eq!(app.camera_generation.load(Ordering::SeqCst), 0);
+        config.ask_before_commands = false;
+        app.replace_config(config);
+        assert_eq!(app.generation.load(Ordering::SeqCst), 2);
+        assert_eq!(app.camera_generation.load(Ordering::SeqCst), 0);
     }
 
     #[test]

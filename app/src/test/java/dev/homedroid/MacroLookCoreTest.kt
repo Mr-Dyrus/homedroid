@@ -71,7 +71,7 @@ class MacroLookCoreTest {
     }
     @Test fun resolveCascadesDeckProfilePageOverDefaults() {
         val d = MacroLookCore.resolve(null)
-        assertEquals("app", d.bgType); assertEquals(20, d.radius); assertEquals(6, d.gap); assertEquals(30, d.iconSize); assertTrue(d.gradient); assertEquals("below", d.position); assertNull(d.fontColor)
+        assertEquals("app", d.bgType); assertEquals(20, d.radius); assertEquals(6, d.gap); assertEquals(30, d.iconSize); assertFalse(d.gradient); assertEquals("below", d.position); assertNull(d.fontColor)
         val l = MacroLookCore.resolve(JSONObject("""{"key":{"radius":4,"gap":10},"font":{"scale":120,"color":"#FF0000"}}"""), JSONObject("""{"key":{"radius":30}}"""), JSONObject("""{"font":{"color":null,"upper":true}}"""), null)
         assertEquals(30, l.radius); assertEquals(10, l.gap); assertEquals(1.2f, l.scale, 0.001f); assertTrue(l.upper); assertEquals(0xFFFF0000.toInt(), l.fontColor)
         assertEquals("app", MacroLookCore.resolve(JSONObject("""{"bg":{"type":"image"}}""")).bgType)

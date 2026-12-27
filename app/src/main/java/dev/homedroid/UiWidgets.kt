@@ -17,8 +17,8 @@ object Motion {
     val decelerate = PathInterpolator(0.05f, 0.7f, 0.1f, 1f)
     val accelerate = PathInterpolator(0.3f, 0f, 0.8f, 0.15f)
     const val SHORT = 150L
-    const val MEDIUM = 300L
-    const val LONG = 450L
+    const val MEDIUM = 180L
+    const val LONG = 240L
 
     /** False when the user turned animations off (developer options or accessibility). */
     fun enabled() = ValueAnimator.areAnimatorsEnabled()

@@ -41,4 +41,15 @@ class HttpBodyLimitTest {
         val e = assertThrows(IOException::class.java) { request(ByteArray(0), declared = 1000, input = slow).body }
         assertEquals("body timed out", e.message)
     }
+    @Test(timeout = 30_000) fun streamingUploadsAlsoHaveATotalDeadline() {
+        val slow = object : InputStream() {
+            override fun read(): Int = 'a'.code
+            override fun read(b: ByteArray, off: Int, len: Int): Int { Thread.sleep(50); b[off] = 'a'.code.toByte(); return 1 }
+        }
+        val e = assertThrows(IOException::class.java) {
+            request(ByteArray(0), declared = 1000, input = slow).bodyTo(java.io.ByteArrayOutputStream())
+        }
+        assertEquals("body timed out", e.message)
+    }
+
 }

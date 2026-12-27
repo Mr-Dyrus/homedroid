@@ -42,6 +42,8 @@ class Request(
      */
     val client: String by lazy { LoopbackTrustCore.clientKey(remote, panel, headers["cf-connecting-ip"]) }
 
+    // The owning HTTP socket supplies a hard deadline, including a read that blocks.
+    internal var bodyDeadline: ((Long) -> AutoCloseable)? = null
     private var consumed = false
 
     private var bodyBytes: ByteArray? = null
@@ -58,32 +60,47 @@ class Request(
         bodyBytes?.let { return it }
         if (length !in 0..minOf(max, MAX_BODY).toLong()) throw PayloadTooLarge()
         consume()
-        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(BODY_BASE_SECONDS + length / (32 * 1024))
-        val b = ByteArray(length.toInt())
-        var read = 0
-        while (read < b.size) {
-            if (System.nanoTime() > deadline) throw IOException("body timed out")
-            val n = input.read(b, read, b.size - read)
-            if (n < 0) throw IOException("truncated body")
-            read += n
+        return withinBodyDeadline {
+            val b = ByteArray(length.toInt())
+            var read = 0
+            while (read < b.size) {
+                it()
+                val n = input.read(b, read, b.size - read)
+                it()
+                if (n < 0) throw IOException("truncated body")
+                read += n
+            }
+            bodyBytes = b
+            b
         }
-        bodyBytes = b
-        return b
     }
 
-    /** Copies the body to [out] as it arrives; returns false if the client hung up early. */
+    /** Streams with a total deadline (10 s + size at 32 KiB/s), not just a per-read timeout. */
     fun bodyTo(out: OutputStream): Boolean {
         if (length < 0) throw IOException("invalid body length")
         consume()
-        val buf = ByteArray(1 shl 16)
-        var left = length
-        while (left > 0) {
-            val n = input.read(buf, 0, minOf(buf.size.toLong(), left).toInt())
-            if (n < 0) return false
-            out.write(buf, 0, n)
-            left -= n
+        return withinBodyDeadline { checkDeadline ->
+            val buf = ByteArray(1 shl 16)
+            var left = length
+            while (left > 0) {
+                checkDeadline()
+                val n = input.read(buf, 0, minOf(buf.size.toLong(), left).toInt())
+                checkDeadline()
+                if (n < 0) return@withinBodyDeadline false
+                out.write(buf, 0, n)
+                left -= n
+            }
+            true
         }
-        return true
+    }
+
+    private fun <T> withinBodyDeadline(block: (() -> Unit) -> T): T {
+        val started = System.nanoTime()
+        val budget = TimeUnit.SECONDS.toNanos(BODY_BASE_SECONDS + length / (32 * 1024))
+        val lease = bodyDeadline?.invoke(budget)
+        try {
+            return block { if (System.nanoTime() - started > budget) throw IOException("body timed out") }
+        } finally { lease?.close() }
     }
 
     private fun consume() {
@@ -149,17 +166,24 @@ class Http(
     /**
      * How many connections one address may have open, or 0 for no limit, so that one that opens many and sends or
      * reads slowly doesn't take every thread. At most a quarter of [threads]: a device often has an IPv4 and a few
-     * IPv6 addresses. Streams, terminals and proxied apps stop counting once they start, as long views are normal
-     * there (an app whose login is turned off can still be filled up that way, but only that app). Loopback isn't
-     * limited: tunnels and proxies on the phone bring everyone's requests from there.
+     * IPv6 addresses. Streams, terminals and proxied apps use separate bounded capacity, so long views cannot
+     * consume the request workers. Loopback isn't limited per address: tunnels bring everyone's requests from there.
      */
     private val perAddress: Int = 0,
+    private val streamThreads: Int = threads,
+    private val writeStallMs: Long = 30_000,
     private val handler: (Request) -> Response,
 ) {
-    init { require(perAddress * 4 <= threads) { "one address may hold at most a quarter of the threads" } }
+    init {
+        require(perAddress * 4 <= threads) { "one address may hold at most a quarter of the threads" }
+        require(streamThreads > 0 && writeStallMs > 0)
+    }
 
     private val pool = ThreadPoolExecutor(threads, threads, 30, TimeUnit.SECONDS, ArrayBlockingQueue(32))
         .apply { allowCoreThreadTimeOut(true) }
+    private val streams = ThreadPoolExecutor(0, streamThreads, 30, TimeUnit.SECONDS,
+        java.util.concurrent.SynchronousQueue())
+    private val streaming = ConnectionLimit(if (perAddress > 0) maxOf(1, streamThreads / 4) else 0)
     private val clients = ConcurrentHashMap.newKeySet<Socket>()
     private val leases = Executors.newSingleThreadScheduledExecutor()
     private var socket: ServerSocket? = null
@@ -193,8 +217,9 @@ class Http(
                         // An uncaught throwable on a pool thread takes down the whole app, so no
                         // connection may end with one (but running out of memory still does). A stack
                         // overflow is only this connection's: its stack is gone once it is caught.
-                        try { serve(client, slot) } catch (e: OutOfMemoryError) { throw e } catch (_: Throwable) {
-                        } finally { slot.leave(); clients.remove(client) }
+                        var handedOff = false
+                        try { handedOff = serve(client, slot) } catch (e: OutOfMemoryError) { throw e } catch (_: Throwable) {
+                        } finally { if (!handedOff) finish(client, slot) }
                     }
                 } catch (_: RejectedExecutionException) {
                     slot.leave()
@@ -208,24 +233,36 @@ class Http(
     fun stop() {
         socket?.close()
         pool.shutdownNow()
+        streams.shutdownNow()
         leases.shutdownNow()
         clients.forEach { try { it.close() } catch (_: IOException) {} }
         clients.clear()
     }
 
-    private fun serve(client: Socket, slot: ConnectionLimit.Slot) = client.use {
+    private fun finish(client: Socket, slot: ConnectionLimit.Slot) {
+        runCatching { client.close() }
+        slot.leave()
+        clients.remove(client)
+    }
+
+    /** True transfers socket ownership to a stream worker; false leaves it with the caller. */
+    private fun serve(client: Socket, slot: ConnectionLimit.Slot): Boolean {
         client.soTimeout = 8_000
         val peer = (client as? javax.net.ssl.SSLSocket)?.let {
             // Android's TLS socket throws java.lang.Error, not only IOException, when a handshake fails
             // (plain HTTP sent to a TLS port, a client that gives up mid-handshake).
-            try { it.startHandshake() } catch (_: Exception) { return@use }
+            try { it.startHandshake() } catch (_: Exception) { return false }
             ClusterTls.clientFingerprint(it)
         }
         val input = BufferedInputStream(client.getInputStream())
         val response = try {
             val request = read(input, client.inetAddress.hostAddress.orEmpty(), peer)
-                ?: return@use
+                ?: return false
             client.soTimeout = 30_000
+            request.bodyDeadline = { nanos ->
+                val deadline = leases.schedule({ runCatching { client.close() }; Unit }, nanos, TimeUnit.NANOSECONDS)
+                AutoCloseable { deadline.cancel(false); Unit }
+            }
             try {
                 handler(request)
             } catch (_: org.json.JSONException) {
@@ -240,30 +277,71 @@ class Http(
         } catch (_: Exception) {
             Response.error(400, "bad request")
         }
-        // An uncaught exception on any thread would take down the whole app.
+        if (response.raw != null || response.upgrade != null || response.stream != null) {
+            val streamSlot = streaming.enter(client.inetAddress)
+            if (streamSlot != null) {
+                try {
+                    streams.execute {
+                        try { respond(client, input, response) }
+                        catch (e: OutOfMemoryError) { throw e }
+                        catch (_: Throwable) { }
+                        finally { streamSlot.leave(); finish(client, slot) }
+                    }
+                    slot.leave()
+                    return true
+                } catch (_: RejectedExecutionException) { streamSlot.leave() }
+            }
+            runCatching { response.onClose?.invoke() }
+            respond(client, input, Response.error(503, "Too many live streams; close one and retry"))
+        } else respond(client, input, response)
+        return false
+    }
+
+    private fun respond(client: Socket, input: InputStream, response: Response) {
         try {
-            if (response.raw != null || response.upgrade != null || response.stream != null) slot.leave()
-            if (response.raw != null) {
-                response.raw.invoke(client, input, client.getOutputStream())
-            } else if (response.upgrade != null) {
-                val out = client.getOutputStream()
-                val head = StringBuilder("HTTP/1.1 101 Switching Protocols\r\n")
-                for ((k, v) in response.headers) head.append(k).append(": ").append(v).append("\r\n")
-                out.write(head.append("\r\n").toString().toByteArray())
-                out.flush()
-                client.soTimeout = 0 // a terminal can sit idle for hours
-                val lease = response.upgradeAuthorized?.let { valid ->
-                    leases.scheduleWithFixedDelay({ if (!runCatching(valid).getOrDefault(false)) runCatching { client.close() } }, 1, 1, TimeUnit.SECONDS)
+            watchedOutput(client, response.streamAuthorized ?: response.upgradeAuthorized) { out ->
+                when {
+                    response.raw != null -> response.raw.invoke(client, input, out)
+                    response.upgrade != null -> {
+                        val head = StringBuilder("HTTP/1.1 101 Switching Protocols\r\n")
+                        for ((k, v) in response.headers) head.append(k).append(": ").append(v).append("\r\n")
+                        out.write(head.append("\r\n").toString().toByteArray())
+                        out.flush()
+                        client.soTimeout = 0
+                        response.upgrade.invoke(input, out)
+                    }
+                    else -> write(out, response)
                 }
-                try { response.upgrade.invoke(input, out) } finally { lease?.cancel(false) }
-            } else {
-                write(client, response)
             }
         } catch (_: Exception) {
-            // The client went away mid-download.
-        } finally {
-            runCatching { response.onClose?.invoke() }
+            // The client went away or its lease expired.
+        } finally { runCatching { response.onClose?.invoke() } }
+    }
+
+    /** SO_TIMEOUT does not cover writes. Watch every response, including raw proxies and static pages. */
+    private fun watchedOutput(client: Socket, authorized: (() -> Boolean)?, block: (OutputStream) -> Unit) {
+        val writingSince = java.util.concurrent.atomic.AtomicLong(0)
+        val period = minOf(1000L, maxOf(1L, writeStallMs / 4))
+        val lease = leases.scheduleWithFixedDelay({
+            val since = writingSince.get()
+            if (authorized != null && !runCatching(authorized).getOrDefault(false) ||
+                since != 0L && System.nanoTime() - since > TimeUnit.MILLISECONDS.toNanos(writeStallMs)) {
+                runCatching { client.close() }
+            }
+        }, period, period, TimeUnit.MILLISECONDS)
+        val out = client.getOutputStream()
+        val watched = object : OutputStream() {
+            override fun write(b: Int) = write(byteArrayOf(b.toByte()))
+            override fun write(b: ByteArray, off: Int, len: Int) {
+                writingSince.set(System.nanoTime())
+                try { out.write(b, off, len) } finally { writingSince.set(0) }
+            }
+            override fun flush() {
+                writingSince.set(System.nanoTime())
+                try { out.flush() } finally { writingSince.set(0) }
+            }
         }
+        try { block(watched) } finally { lease.cancel(false) }
     }
 
     internal fun read(input: InputStream, remote: String, peer: String? = null): Request? {
@@ -311,8 +389,7 @@ class Http(
         }
     }
 
-    private fun write(client: Socket, r: Response) {
-        val out = client.getOutputStream()
+    private fun write(out: OutputStream, r: Response) {
         val head = StringBuilder()
             .append("HTTP/1.1 ").append(r.status).append(' ').append(reason(r.status)).append("\r\n")
             .append("Content-Type: ").append(r.contentType).append("\r\n")
@@ -332,35 +409,21 @@ class Http(
             buffered.flush()
             return
         }
-        // A socket write has no SO_TIMEOUT. Close stalled desktop writers from the lease thread.
-        val writingSince = java.util.concurrent.atomic.AtomicLong(0)
-        val lease = if (r.streamAuthorized != null) leases.scheduleWithFixedDelay({
-            val since = writingSince.get()
-            if (!runCatching { r.streamAuthorized.invoke() }.getOrDefault(false) ||
-                since != 0L && System.nanoTime() - since > TimeUnit.SECONDS.toNanos(30)) runCatching { client.close() }
-        }, 1, 1, TimeUnit.SECONDS) else null
         val sink = object : OutputStream() {
             override fun write(b: Int) = write(byteArrayOf(b.toByte()))
             override fun write(b: ByteArray, off: Int, len: Int) {
                 if (len == 0) return
-                writingSince.set(System.nanoTime())
-                try {
-                    if (r.chunked) buffered.write((len.toString(16) + "\r\n").toByteArray())
-                    buffered.write(b, off, len)
-                    if (r.chunked) buffered.write(byteArrayOf(13, 10))
-                    buffered.flush()
-                } finally { writingSince.set(0) }
+                if (r.chunked) buffered.write((len.toString(16) + "\r\n").toByteArray())
+                buffered.write(b, off, len)
+                if (r.chunked) buffered.write(byteArrayOf(13, 10))
+                buffered.flush()
             }
             override fun flush() = buffered.flush()
         }
-        try {
-            writingSince.set(System.nanoTime())
-            buffered.write(head.toString().toByteArray()); buffered.flush()
-            writingSince.set(0)
-            if (r.stream != null) r.stream.invoke(sink) else sink.write(r.body)
-            if (r.chunked) buffered.write("0\r\n\r\n".toByteArray())
-            buffered.flush()
-        } finally { lease?.cancel(false) }
+        buffered.write(head.toString().toByteArray()); buffered.flush()
+        if (r.stream != null) r.stream.invoke(sink) else sink.write(r.body)
+        if (r.chunked) buffered.write("0\r\n\r\n".toByteArray())
+        buffered.flush()
     }
 
     private fun decode(s: String) = URLDecoder.decode(s, "UTF-8")

@@ -69,11 +69,18 @@ One command runs every suite this computer can run, on Linux, macOS or Windows:
 node tools/test.mjs                 # Node, Kotlin (JVM) and desktop (Rust) tests
 node tools/test.mjs --suite node    # just one suite: node, jvm or desktop
 node tools/test.mjs --list          # what it found and what would run
+node tools/test.mjs --strict        # require every suite and its prerequisites (automation)
+node tools/test.mjs --suite jvm     # an explicit suite is required, never silently skipped
 ```
 
 It works out the platform for you. It finds `sh` (Git for Windows' on Windows), uses `gradlew`
 or `gradlew.bat`, and finds the Android SDK from `ANDROID_HOME`, `ANDROID_SDK_ROOT` or
-`local.properties`. A suite whose tools are missing is skipped with the reason, not failed.
+`local.properties`. In automatic local mode a suite whose tools are missing is skipped with the reason. An explicitly selected
+`--suite` exits nonzero if it cannot run; `--strict` (alias `--require-all`) requires every selected suite.
+Strict/explicit Node runs also require the helper shell tools instead of accepting prerequisite-based skips.
+This checks suite prerequisites, not hardware-dependent individual test skips. Use strict mode in automation.
+Android PR and release workflows share `.github/actions/dashboard-tests` to run the full Node suite on Node 24;
+desktop PRs compile/lint/test Linux, macOS and Windows. Desktop tests use the entire Cargo workspace.
 
 The media-stack helper tests need `curl`, `jq`, `flock`, `sleep` and `sed` from the shell. If
 `jq` is missing, the runner downloads a pinned release into `.tools/` (ignored by git), checks

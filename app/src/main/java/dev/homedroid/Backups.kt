@@ -223,25 +223,31 @@ class Backups(context: Context) {
                 val at = Instant.now()
                 pre = File(dir, BackupsCore.preRestoreName(module, at))
             }
-            Jobs.line("Restoring ${file.name} (${mb(file.length())})")
-            pause(app) {
-                if (pre != null) {
-                    val partial = File(pre.path + ".${BackupsCore.PARTIAL_EXT}")
+            Jobs.line("Validating and staging ${file.name} (${mb(file.length())})")
+            RestoreTransaction(roots, apps.libraryDir(app, cfg, alpine)).use { transaction ->
+                transaction.stage(file) { done -> Jobs.reportBytes(done, file.length(), JobProgressCore.PHASE_COPY) }
+                pause(app) {
+                    if (pre != null) {
+                        val partial = File(pre.path + ".${BackupsCore.PARTIAL_EXT}")
+                        try {
+                            Jobs.line("Keeping the current state as ${pre.name}")
+                            writeArchive(roots, partial, AppArchive.size(roots))
+                            Files.move(partial.toPath(), pre.toPath())
+                        } catch (e: Exception) { partial.delete(); throw e }
+                    }
+                    val wasDisabled = cfg.isDisabled(app.id)
+                    // Persist before the first live mutation: a killed process must not restart
+                    // the module on partial data. Successful publication or rollback releases it.
+                    cfg.setDisabledDurably(app.id, true)
                     try {
-                        Jobs.line("Keeping the current state as ${pre.name}")
-                        writeArchive(roots, partial, AppArchive.size(roots))
-                        Files.move(partial.toPath(), pre.toPath())
-                    } catch (e: Exception) { partial.delete(); throw e }
-                }
-                try {
-                    // Replace the settings and database; a library is merged, never emptied.
-                    for (p in app.data) alpine.removeGuest(p)
-                    val lib = apps.libraryDir(app, cfg, alpine)?.canonicalFile
-                    apps.dataDir(app).listFiles().orEmpty().filter { lib == null || it.canonicalFile != lib }.forEach(alpine::removeGuestHost)
-                    val total = file.length()
-                    AppArchive.read(roots, FileInputStream(file), foldersOnly = true) { done -> Jobs.reportBytes(done, total.takeIf { it > 0 }, JobProgressCore.PHASE_COPY) }
-                } catch (e: Exception) {
-                    throw IOException((e.message ?: e.toString()) + if (pre != null) "; the state from before is kept in ${pre.name}" else "")
+                        transaction.commit()
+                    } catch (e: RestoreTransaction.RollbackFailed) {
+                        throw e // leave disabled; the independent pre-restore archive is retained
+                    } catch (e: Exception) {
+                        cfg.setDisabledDurably(app.id, wasDisabled)
+                        throw IOException((e.message ?: e.toString()) + if (pre != null) "; previous state restored; recovery archive: ${pre.name}" else "")
+                    }
+                    cfg.setDisabledDurably(app.id, wasDisabled)
                 }
             }
             if (fresh) enable(app)
@@ -250,9 +256,12 @@ class Backups(context: Context) {
         } catch (e: Exception) {
             e.message ?: e.toString()
         }
-        recordRestore(BackupsCore.Result(module, System.currentTimeMillis(), error == null, error, fileName, source?.length() ?: 0, false))
-        running = false
-        Jobs.finish(error)
+        try {
+            recordRestore(BackupsCore.Result(module, System.currentTimeMillis(), error == null, error, fileName, source?.length() ?: 0, false))
+        } finally {
+            running = false
+            Jobs.finish(error)
+        }
     }
 
     /** Deletes older backups of [module] beyond [keep], and its unfinished ones; only our own files, see [BackupsCore.deletable]. */

@@ -7,8 +7,7 @@
   <title>Homedroid</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <style>
-    :root { color-scheme: light dark; --bg: #f4f6fb; --card: #fff; --ink: #161b2b; --muted: #515b73; --line: #d6ddec; --accent: #253ea8; --on-accent: #fff; --error: #a52639; --track: #dfe6fb; }
-    @media (prefers-color-scheme: dark) { :root { --bg: #101322; --card: #191f32; --ink: #eef1ff; --muted: #b5bfd7; --line: #3d4762; --accent: #becbff; --on-accent: #152760; --error: #ffadb8; --track: #373f5e; } }
+    :root { color-scheme: dark; --bg: #0c0c0d; --card: #181819; --ink: #f5f4f2; --muted: #a5a3a0; --line: #77777c; --accent: #ffa45b; --on-accent: #241307; --error: #ff9296; --track: #353537; }
     * { box-sizing: border-box; }
     [hidden] { display: none !important; }
     body { margin: 0; background: var(--bg); color: var(--ink); font: 1rem/1.55 system-ui, sans-serif; }
@@ -20,15 +19,20 @@
     h2 { font-size: 1.1rem; margin: 0 0 .75rem; }
     p { margin: 0 0 .8rem; }
     .lead { color: var(--muted); margin: .8rem 0 1.6rem; max-width: 32rem; }
-    .card { background: var(--card); border: 1px solid var(--line); padding: clamp(1rem, 4vw, 1.65rem); border-radius: 1rem; box-shadow: 0 9px 32px #060a2010; }
+    .card { background: var(--card); border: 1px solid #353537; padding: clamp(1.25rem, 4vw, 2rem); border-radius: 1.4rem; box-shadow: inset 0 1px 0 #ffffff12; }
     .card + .card, .block + .block, .block + button { margin-top: 1.15rem; }
     .row { display: flex; flex-wrap: wrap; gap: .65rem; align-items: center; }
     .row input { flex: 1 1 16rem; min-width: 0; }
     label { display: block; margin-bottom: .3rem; font-weight: 600; }
-    button, input, .button { font: inherit; color: inherit; border: 1px solid var(--line); border-radius: .55rem; padding: .6rem .9rem; background: var(--card); }
+    button, input, .button { font: inherit; color: inherit; border: 1px solid var(--line); border-radius: .55rem; padding: .6rem .9rem; background: #111112; min-height: 44px; }
     button, .button { cursor: pointer; font-weight: 630; text-decoration: none; display: inline-block; }
     button:disabled { cursor: default; opacity: .55; }
     .primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+    input { margin-top: .4rem; }
+    button, .button { transition: background 120ms, border-color 120ms; }
+    @media (hover:hover) { button:not(:disabled):hover, .button:hover { border-color: var(--accent); } }
+    @media (prefers-reduced-motion:reduce) { *, *::before, *::after { transition: none !important; } }
+    @media (prefers-contrast:more) { .card { border-color: var(--line); } }
     a { color: var(--accent); }
     :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
     .muted { color: var(--muted); }

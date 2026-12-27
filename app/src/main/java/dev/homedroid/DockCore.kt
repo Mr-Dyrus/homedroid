@@ -151,7 +151,7 @@ object DockCore {
 
     val PALETTES = listOf(
         Palette("mint", "Mint", 0xFF78E0C5.toInt(), 0xFF3E9C8A.toInt()),
-        Palette("ember", "Ember", 0xFFFF9466.toInt(), 0xFFC4553A.toInt()),
+        Palette("ember", "Ember", 0xFFFFA45B.toInt(), 0xFFB9753D.toInt()),
         Palette("iris", "Iris", 0xFFB3A6FF.toInt(), 0xFF7466D6.toInt()),
         Palette("tide", "Tide", 0xFF7FCBFF.toInt(), 0xFF3F86C4.toInt()),
         Palette("citrus", "Citrus", 0xFFE3EE73.toInt(), 0xFF9AA83A.toInt()),

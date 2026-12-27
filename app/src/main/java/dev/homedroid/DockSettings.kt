@@ -57,16 +57,21 @@ class DockSettings(private val screen: DockScreen, private val host: DockScreen.
         build()
         open = true
         scrim.visibility = View.VISIBLE; sheet.visibility = View.VISIBLE
-        scrim.alpha = 0f; scrim.animate().alpha(1f).setDuration(220).start()
+        if (!Motion.enabled()) {
+            scrim.alpha = 1f; sheet.alpha = 1f; sheet.translationX = 0f; sheet.translationY = 0f
+            return
+        }
+        scrim.alpha = 0f; scrim.animate().alpha(1f).setDuration(Motion.SHORT).start()
         val w = sheet.layoutParams.width.toFloat(); val h = sheet.layoutParams.height.toFloat()
         if (landscape) sheet.translationX = w else sheet.translationY = h
         sheet.alpha = 0f
-        sheet.animate().translationX(0f).translationY(0f).alpha(1f).setDuration(320).setInterpolator(android.view.animation.DecelerateInterpolator(2f)).start()
+        sheet.animate().translationX(0f).translationY(0f).alpha(1f).setDuration(Motion.LONG).setInterpolator(android.view.animation.DecelerateInterpolator(2f)).start()
     }
 
     fun hide() {
         if (!open) return
         open = false
+        if (!Motion.enabled()) { scrim.visibility = View.GONE; sheet.visibility = View.GONE; return }
         scrim.animate().alpha(0f).setDuration(200).withEndAction { scrim.visibility = View.GONE }.start()
         val lp = sheet.layoutParams
         sheet.animate().alpha(0f).setDuration(240)
@@ -81,7 +86,8 @@ class DockSettings(private val screen: DockScreen, private val host: DockScreen.
         landscape = w > h
         val r = dp(28).toFloat()
         val bg = GradientDrawable().apply {
-            setColor(DockCore.blend(c.accent, 0xFF0D0F0F.toInt(), 0.07f))
+            setColor(c.surface)
+            setStroke(dp(1), c.track)
             cornerRadii = if (landscape) floatArrayOf(r, r, 0f, 0f, 0f, 0f, r, r) else floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
         }
         sheet.background = bg

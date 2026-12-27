@@ -157,10 +157,10 @@ object GateCore {
     /** A self-contained page (no scripts, no outside resources) with the login form. */
     fun loginPage(app: String, next: String, error: String?, c: Copy = COPY[0]): String = """<!doctype html>
 <html lang="${c.lang}" dir="${if (c.lang == "ar") "rtl" else "ltr"}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light dark"><title>${esc(app)} · Homedroid</title>
-<style>body{font:15px/1.5 system-ui,sans-serif;margin:0;min-height:100vh;display:grid;place-items:center;background:Canvas;color:CanvasText}
-form{width:min(340px,90vw);display:flex;flex-direction:column;gap:12px}h1{font-size:20px;margin:0}p{margin:0;opacity:.8}
-input,button{font:inherit;padding:10px 12px;border-radius:8px;border:1px solid #8888}button{cursor:pointer}.bad{color:#c62828}</style></head>
+<meta name="color-scheme" content="dark"><title>${esc(app)} · Homedroid</title>
+<style>*{box-sizing:border-box}body{font:15px/1.6 system-ui,sans-serif;margin:0;min-height:100vh;display:grid;place-items:center;background:#0c0c0d;color:#f5f4f2;padding:24px;color-scheme:dark}
+form{width:min(400px,100%);display:flex;flex-direction:column;gap:22px;background:#181819;border:1px solid #353537;border-radius:24px;padding:32px;box-shadow:inset 0 1px 0 #ffffff12}h1{font-size:28px;font-weight:550;letter-spacing:-.035em;margin:0}p{margin:0;color:#c2c0bd}label{font-size:13px;color:#c2c0bd}
+input,button{font:inherit;min-height:48px;padding:12px 14px;border-radius:10px;border:1px solid #77777c;background:#111112;color:#f5f4f2}input{margin-top:8px}button{cursor:pointer;background:#ffa45b;color:#241307;border-color:#ffa45b;font-weight:650}:focus-visible{outline:2px solid #ffa45b;outline-offset:3px}.bad{color:#ff9296}@media(prefers-contrast:more){form{border-color:#77777c}}</style></head>
 <body><form method="post" action="$LOGIN"><h1>${esc(app)}</h1>
 <p>${esc(c.lead)}</p>
 ${if (error != null) "<p class=\"bad\" role=\"alert\">${esc(error(c, error))}</p>" else ""}

@@ -845,10 +845,49 @@ format as **Move**, to `Homedroid backups/<module>/<module>-<time>.hdmove` on th
 archive is written; Homedroid checks for free space first, shows the result for each module, and when it trims old backups it
 deletes only its own files in that folder.
 
-To restore, open a module's backups on the same page, press **Restore** and type the module's name to confirm. Homedroid checks that
-the file is one of that module's backups and that the phone's CPU can run it, installs the module first if it is missing, keeps the
-current state as a `.pre-restore.hdmove` file next to the backups (never trimmed), then replaces the module's settings, database and
-library. Backups are plain files on your drive, not encrypted: keep the drive private. A backup on the phone's own drive is not a copy kept on another device.
+### What is included
+
+By default **Include library is off**: backups contain the module's settings and database folders and its private app data,
+not its media, photos, downloads, Minecraft world, or mail library. Turn it on when you need those files protected too. In
+particular, Stalwart keeps its mail data in its library; a settings-only mail backup is not a backup of your messages. Shared
+libraries are included separately in each selected module's archive, so allow enough drive space. Backups do not include the
+Homedroid APK, downloaded container images, or custom-container definitions. Keep the module's version and installation
+instructions alongside the archive.
+
+### Restore and compatibility
+
+Open a module's backups on the same page, press **Restore**, and type the module's name to confirm. Homedroid validates and
+extracts the whole archive into temporary folders **before changing live data**. It stops the module, keeps the current state
+as a `.pre-restore.hdmove` file next to the backups (never trimmed), then publishes the staged files. Settings and database
+contents are **replaced**. A library included in the archive is **merged**: matching files are replaced, but current files not
+in the backup remain. An excluded library is preserved, including when nested inside a settings folder. The pre-restore
+archive includes the library only when the selected backup includes it; it is not a full-library undo for a settings-only
+restore.
+
+Use the **same Homedroid version/catalog and compatible module version** that created the backup. The current archive format
+(`HDMOVE1`) has no module identity or catalog-version manifest: data roots are mapped by position (`data0`, `data1`, ...).
+The filename/root checks are not a guarantee of cross-version compatibility. Do not rename another module's archive to make
+it appear in the list. For an upgrade, first verify recovery on the original version, then upgrade the restored module using
+its supported migration process. A missing module is installed before restore, but this does not pin its upstream version.
+
+Normal publication failures roll back the previous files. If rollback fails, or Android kills the process during publication,
+the module remains disabled rather than starting on partial data. Same-filesystem moves make individual replacements atomic,
+not the entire multi-directory restore across a power loss.
+
+### Recovery checklist
+
+1. Keep the original backup and any `.pre-restore.hdmove` file; copy both to another drive before retrying. Do not uninstall the
+   module or clear its data to fix a restore error.
+2. Check the job log and free space on **both** the backup drive and the phone/library volume. Staging needs space for the
+   restored files while the current files still exist. Publication retains old files until it succeeds.
+3. For an existing module, select its `.pre-restore.hdmove` entry on the Restore screen to recover the previous state. If the
+   log says rollback failed, retain the `.homedroid-restore-*` recovery folders it names as well; do not delete them blindly.
+4. After recovery, explicitly enable the module if it was safety-disabled. Open the module, verify its settings, database and
+   several representative library files, and confirm that files excluded from the backup still exist.
+5. Test a fresh backup and restore on a spare phone with the same versions before relying on unattended backups. Keep a copy
+   off the phone: a backup on its own drive is not a copy kept on another device.
+
+Backups are plain files, **not encrypted**, and may contain passwords and private mail: keep the drive private.
 
 ## Module start order
 

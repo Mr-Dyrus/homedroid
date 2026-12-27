@@ -14,11 +14,11 @@ import kotlin.math.sin
 class DockColors {
     var bg = 0xFF000000.toInt()
     var ink = 0xFFF2F4F3.toInt()
-    var muted = 0xFF8D9894.toInt()
-    var accent = 0xFF78E0C5.toInt()
-    var secondary = 0xFF3E9C8A.toInt()
-    var surface = 0xFF0C1714.toInt()
-    var track = 0xFF16302A.toInt()
+    var muted = 0xFFA5A3A0.toInt()
+    var accent = 0xFFFFA45B.toInt()
+    var secondary = 0xFFB9753D.toInt()
+    var surface = 0xFF181819.toInt()
+    var track = 0xFF353537.toInt()
     var warn = 0xFFFFC35A.toInt()
     var bad = 0xFFFF6B6B.toInt()
     /** Opacity of static chrome (tile surfaces, labels, tracks); fades to 0 under OLED care. */

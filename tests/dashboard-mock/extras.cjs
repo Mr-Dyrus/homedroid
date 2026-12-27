@@ -447,7 +447,7 @@ function deployExtras(x, p, s, method, b, raw, url, res, send, later, stepMs) {
 
 // ---- MacroPads and paired computers ----------------------------------------------------------
 function starterDeck() {
-  const a = (label, icon, action, color = '#285A78') => ({label, icon, action, color, textColor: '#FFFFFF', disabled: false});
+  const a = (label, icon, action, color = '#202021') => ({label, icon, action, color, textColor: '#FFFFFF', disabled: false});
   const media = k => ({kind: 'media', key: k}), hot = (...keys) => ({kind: 'hotkey', keys});
   const list = [a('Play / pause', 'play', media('play_pause')), a('Previous', 'previous', media('previous')), a('Next', 'next', media('next')), {...a('Mute mic', 'mic-off', hot('ctrl', 'shift', 'm'), '#67509B'), toggle: {label: 'Unmute mic', icon: 'mic', color: '#A53E54'}},
     a('Screenshot', 'screenshot', {kind: 'key', key: 'printscreen'}), a('Volume down', 'volume-down', media('volume_down')), a('Volume up', 'volume-up', media('volume_up')), a('Mute', 'volume-mute', media('mute')), a('Lock screen', 'lock', hot('meta', 'l'), '#67509B'),

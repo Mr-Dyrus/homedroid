@@ -485,11 +485,12 @@ class TileView(ctx: Context, private val colors: DockColors) : View(ctx) {
     private val density = ctx.resources.displayMetrics.density
     private var data = DockCore.TileText("", "", "", DockCore.Tone.NEUTRAL)
     private val bg = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val label = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = DockFaces.sans(700); letterSpacing = 0.12f }
+    private val label = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = DockFaces.sans(500); letterSpacing = 0.02f }
     private val value = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = DockFaces.sans(600); fontFeatureSettings = "tnum" }
     private val detail = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = DockFaces.sans(400) }
     private val bar = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
     private val rect = RectF()
+    private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = resources.displayMetrics.density; strokeCap = Paint.Cap.ROUND }
     private var shownValue = ""; private var shownDetail = ""; private var shownLabel = ""
     private var pad = 0f; private var yLabel = 0f; private var yValue = 0f; private var yDetail = 0f; private var yBar = 0f
     private var radius = 0f; private var dotR = 0f; private var showDetail = true
@@ -553,6 +554,8 @@ class TileView(ctx: Context, private val colors: DockColors) : View(ctx) {
         // Surfaces, labels and tracks are static "chrome": under OLED care they fade when idle.
         bg.color = colors.faded(colors.surface)
         canvas.drawRoundRect(rect, radius, radius, bg)
+        rim.color = colors.faded(DockCore.blend(colors.muted, colors.surface, 0.18f))
+        canvas.drawLine(rect.left + radius, rect.top + rim.strokeWidth, rect.right - radius, rect.top + rim.strokeWidth, rim)
         label.color = colors.faded(colors.muted)
         canvas.drawText(shownLabel, pad, yLabel, label)
         val tone = toneColor()

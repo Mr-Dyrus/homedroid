@@ -48,3 +48,23 @@ test('the runner checks the same shell tools the media-stack tests need', async 
 test('downloaded tools stay out of git', () => {
   assert.match(fs.readFileSync('.gitignore', 'utf8'), /^\.tools\/$/m);
 });
+
+test('strict mode and explicitly requested suites cannot silently skip', async () => {
+  const {parseArgs, resultCode} = await load();
+  const skipped = [{suite: 'jvm', status: 'skipped', why: 'no JDK'}];
+  assert.equal(resultCode(skipped, parseArgs([])), 0, 'automatic local detection stays permissive');
+  assert.equal(resultCode(skipped, parseArgs(['--strict'])), 1);
+  assert.equal(resultCode(skipped, parseArgs(['--require-all'])), 1);
+  assert.equal(resultCode(skipped, parseArgs(['--suite', 'jvm'])), 1);
+  assert.equal(resultCode([{suite: 'node', status: 'passed'}], parseArgs(['--suite', 'node'])), 0);
+  assert.equal(resultCode([{suite: 'node', status: 'FAILED'}], parseArgs([])), 1);
+});
+
+test('PR and release validation share the complete dashboard suite; macOS runs before tags', () => {
+  for (const name of ['build', 'release']) {
+    assert.match(fs.readFileSync(`.github/workflows/${name}.yml`, 'utf8'), /uses: \.\/\.github\/actions\/dashboard-tests/);
+  }
+  assert.match(fs.readFileSync('.github/actions/dashboard-tests/action.yml', 'utf8'), /--suite node --strict --no-install/);
+  const desktop = fs.readFileSync('.github/workflows/desktop.yml', 'utf8');
+  assert.match(desktop.slice(desktop.indexOf('  check:'), desktop.indexOf('  check-windows:')), /os: \[ubuntu-latest, macos-latest\]/);
+});

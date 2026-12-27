@@ -65,6 +65,17 @@ Config (token, address, "Allow commands") is a JSON file, mode 0600:
 `%APPDATA%\Homedroid\desktop.json` on Windows. `"allowCommands": false` and
 `"askBeforeCommands": true` by default.
 
+Non-shell `command` actions use platform-specific argument quoting, with **no variable expansion or shell operators**.
+On Windows, double-quote paths containing spaces and use ordinary backslashes, for example
+`"C:\Program Files\Example\app.exe" "C:\Users\me\file.txt"`; single quotes are literal characters. On Linux/macOS the
+splitter accepts single/double quotes and backslash escapes. Prefer a structured `launch` action with separate `path` and
+`args` fields when sharing a pad across platforms. Shell commands retain their platform shell's syntax.
+
+Unpairing or changing local command permissions cancels queued/running sequences at their next step; delays are interruptible.
+It does not terminate programs that have already been launched or undo input that was already delivered.
+Configuration saves replace the previous file without deleting it first. An interrupted save's uniquely named `.tmp` file
+does not block future saves; after stopping all companion processes, old temporary files may be removed.
+
 ## Linux webcam (v4l2loopback)
 
 Install the kernel module, then create a device:

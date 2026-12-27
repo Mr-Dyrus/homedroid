@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-skin="homedroid-dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -10,9 +10,10 @@
 try {
   const d = document.documentElement; let p = {}; try { p = JSON.parse(localStorage.getItem('hd.prefs')) || {}; } catch (e) {}
   const t = p.theme && typeof p.theme === 'object' ? p.theme : {}, legacy = localStorage.getItem('theme'), dark = matchMedia('(prefers-color-scheme: dark)').matches;
-  let skin = t.mode === 'fixed' ? t.skin : dark ? t.dark : t.light;
+  const mode = t.mode || (legacy === 'auto' ? 'system' : 'fixed');
+  let skin = mode === 'fixed' ? t.skin || 'homedroid-dark' : dark ? t.dark || 'homedroid-dark' : t.light || 'homedroid-light';
   if (!p.v && (legacy === 'dark' || legacy === 'light')) skin = 'homedroid-' + legacy;
-  d.dataset.skin = /^[a-z-]{3,20}$/.test(skin || '') ? skin : dark ? 'homedroid-dark' : 'homedroid-light';
+  d.dataset.skin = /^[a-z-]{3,20}$/.test(skin || '') ? skin : 'homedroid-dark';
   if (p.layout && /^[a-z]{3,8}$/.test(p.layout.shell || '')) d.dataset.layout = p.layout.shell;
 } catch (_) {}</script>
 <style>
@@ -29,7 +30,7 @@ try {
   --ff-serif: Charter, "Bitstream Charter", "Iowan Old Style", "Sitka Text", Cambria, Georgia, serif;
   --ff-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
   --font-sans: var(--ff-system); --font-head: var(--font-sans); --font-mono: var(--ff-mono);
-  --duration-fast: 120ms; --duration-normal: 200ms; --radius-lg: 16px; --r: 12px; --r-sm: 8px; --ease: cubic-bezier(.2,.7,.3,1);
+  --duration-fast: 120ms; --duration-normal: 180ms; --radius-lg: 24px; --r: 20px; --r-sm: 10px; --ease: cubic-bezier(.2,.7,.3,1);
 }
 /* Themes. Every theme sets the same tokens; everything else is derived below. Add a theme: copy a block, add it to SKINS in the Layout script. */
 :root, [data-skin] {
@@ -42,7 +43,7 @@ try {
   --chart-1: var(--accent); --chart-2: var(--ok); --chart-3: var(--warn); --chart-4: var(--bad);
 }
 :root, [data-skin="homedroid-light"] { color-scheme: light; --bg: #f6f7f9; --surface: #ffffff; --surface-2: #fafbfc; --line: #e3e6eb; --line-2: #7d879a; --text: #15171c; --text-2: #4b5261; --muted: #596375; --accent: #4f46e5; --on-accent: #ffffff; --ok: #137035; --warn: #a84b08; --bad: #c62828; --on-danger: #ffffff; --code: #f1f3f6; --term-bg: #16181d; --term-fg: #e8eaf0; }
-[data-skin="homedroid-dark"] { color-scheme: dark; --bg: #101114; --surface: #18191e; --surface-2: #1e2026; --line: #30333d; --line-2: #6b7485; --text: #f0f1f5; --text-2: #b4bac6; --muted: #a0a8b8; --accent: #a6a2ff; --on-accent: #0a0d14; --ok: #4ade80; --warn: #fbbf24; --bad: #f87171; --on-danger: #101114; --code: #10131a; --term-bg: #101114; --term-fg: #f0f1f5; }
+[data-skin="homedroid-dark"] { color-scheme: dark; --bg: #0c0c0d; --surface: #181819; --surface-2: #202021; --line: #353537; --line-2: #77777c; --text: #f5f4f2; --text-2: #c2c0bd; --muted: #a5a3a0; --accent: #ffa45b; --on-accent: #241307; --ok: #78dba9; --warn: #f2c471; --bad: #ff9296; --on-danger: #240a0e; --code: #111112; --term-bg: #0c0c0d; --term-fg: #f5f4f2; }
 [data-skin="oled"] { color-scheme: dark; --bg: #000000; --surface: #0b0b0d; --surface-2: #111114; --line: #25262c; --line-2: #6c6f7a; --text: #e8e9ee; --text-2: #aeb2bd; --muted: #9a9fac; --accent: #8cb4ff; --on-accent: #000000; --ok: #4ade80; --warn: #fbbf24; --bad: #ff7b7b; --on-danger: #000000; --code: #050506; --term-bg: #000000; --term-fg: #e8e9ee; }
 [data-skin="midnight"] { color-scheme: dark; --bg: #0a0f1f; --surface: #111a33; --surface-2: #16213f; --line: #26335a; --line-2: #6c7ba6; --text: #e9eeff; --text-2: #b3bfe0; --muted: #9eacd1; --accent: #7fa6ff; --on-accent: #06102a; --ok: #5be0a0; --warn: #ffc24d; --bad: #ff8585; --on-danger: #0a0f1f; --code: #0b1226; --term-bg: #0a0f1f; --term-fg: #e9eeff; }
 [data-skin="forest"] { color-scheme: dark; --bg: #0d1411; --surface: #141f1a; --surface-2: #19281f; --line: #28392f; --line-2: #6d8a78; --text: #e8f2ec; --text-2: #b0c6b8; --muted: #9bb2a3; --accent: #6fdc9a; --on-accent: #06180e; --ok: #6fdc9a; --warn: #f2c04b; --bad: #ff8a80; --on-danger: #0d1411; --code: #0a100d; --term-bg: #0a100d; --term-fg: #e8f2ec; }
@@ -77,7 +78,7 @@ html[data-role="viewer"] [data-nodewrap], html[data-role="viewer"] #commandOpen 
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
 
 /* One navigation sidebar: persistent on desktop, a modal drawer on phones. */
-.shell { display: grid; grid-template-columns: 232px 1fr; min-height: 100vh; }
+.shell { display: grid; grid-template-columns: 248px minmax(0, 1fr); min-height: 100vh; }
 .side { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: 4px; padding: 16px 12px; border-right: 1px solid var(--line); background: var(--surface); }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 650; font-size: calc(16px * var(--fs)); padding: 4px 8px 16px; letter-spacing: -.01em; }
 .brand img { width: 28px; height: 28px; }
@@ -1170,6 +1171,106 @@ html[data-skin^="el-capitane"] dialog[open] { animation: mac-sheet .32s var(--ea
 @keyframes mac-sheet { from { opacity: 0; transform: translateY(-10px) scale(.985); } }
 html[data-skin^="el-capitane"] * { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--text) 28%, transparent) transparent; }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { html[data-skin^="el-capitane"] .side, html[data-skin^="el-capitane"] .top { background: var(--surface); } }
+
+/* ===== Smoked material system: shared by every console section =====
+   Opaque content is deliberate: no screenshot capture, SVG refraction, GPU blur or idle animation.
+   The thin static rim supplies depth without a separate compositing surface per card. */
+:root { --rim: rgba(255,255,255,.065); --smoke-edge: inset 0 1px 0 var(--rim); }
+html[data-nature="light"] { --rim: rgba(255,255,255,.7); }
+html[data-skin="homedroid-dark"] { --shadow: var(--smoke-edge), 0 6px 18px rgba(0,0,0,.12); --pop: var(--smoke-edge), 0 20px 60px rgba(0,0,0,.5); }
+.side { gap: 8px; }
+.brand { letter-spacing: -.035em; }
+.nav a { min-height: 40px; padding-inline: 12px; gap: 12px; transition: background var(--duration-fast), color var(--duration-fast); }
+.nav a[aria-current="page"] { box-shadow: var(--smoke-edge); }
+html[data-skin="homedroid-dark"] .nav-more svg { animation: none; }
+html[data-skin="homedroid-dark"] .nav a[aria-current="page"] { background: #292421; }
+.nav a[aria-current="page"] .i { color: var(--accent); }
+.nav-group { letter-spacing: .06em; font-size: var(--text-xs); }
+.top { box-shadow: inset 0 -1px 0 rgba(255,255,255,.02); }
+.page-head { margin-bottom: 28px; gap: 16px; }
+.page-head h1 { font-size: clamp(26px, 2.8vw, 36px); letter-spacing: -.045em; font-weight: 600; }
+.page-head .sub { margin-top: 8px; max-width: 68ch; line-height: 1.6; }
+h2 { text-transform: none; letter-spacing: -.015em; font-size: var(--text-lg); color: var(--text); font-weight: 550; }
+.card, .wcard.boxed { box-shadow: var(--shadow); }
+.card:focus-within { border-color: var(--line-2); }
+.btn { min-height: 38px; border-color: var(--line-2); border-radius: var(--r-sm); transition: background var(--duration-fast), border-color var(--duration-fast), color var(--duration-fast); }
+.btn.primary { box-shadow: inset 0 1px 0 rgba(255,255,255,.2); font-weight: 650; }
+.btn.ghost { box-shadow: none; }
+.btn.sm { min-height: 32px; }
+.btn.icon { min-width: 38px; }
+.btn.sm.icon { min-width: 32px; }
+.btn:active:not(:disabled) { transform: translateY(1px); }
+.seg { padding: 4px; border-radius: var(--r-sm); background: var(--code); gap: 3px; }
+.seg button { border-radius: max(3px, calc(var(--r-sm) - 3px)); }
+.seg button[aria-pressed="true"], .seg button.on { background: var(--surface-2); color: var(--text); box-shadow: var(--smoke-edge); }
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea { background-color: var(--code); border-color: var(--line-2); border-radius: var(--r-sm); }
+input:focus, select:focus, textarea:focus { border-color: var(--accent); }
+.stat .v { font-weight: 500; letter-spacing: -.05em; }
+.stat .k { color: var(--muted); }
+.mod { gap: 16px; }
+.mod .title { font-size: var(--text-lg); letter-spacing: -.02em; }
+.mod .desc { line-height: 1.6; }
+.mod-res > span { white-space: normal; flex-wrap: wrap; max-width: 100%; }
+.mod-res b { overflow-wrap: anywhere; min-width: 0; }
+.mod-foot { margin-top: auto; border-top-color: var(--line); }
+.module-avatar { border-radius: 12px; }
+.chip { border-radius: 7px; padding: 3px 8px; }
+.badge { font-weight: 500; }
+.badge.starting::before, .badge.stopping::before, .badge.building::before { animation: none; }
+.health-strip { padding: 16px 20px; border-radius: var(--r); box-shadow: var(--smoke-edge); }
+.ftable th { background: var(--code); font-weight: 500; color: var(--muted); }
+.ftable td { height: 56px; }
+.ftable .acts { opacity: 1; }
+.crumbs { padding-block: 6px; }
+.item { padding-block: 16px; }
+.wcard .whead { color: var(--muted); font-weight: 500; }
+.wcard .whead svg.i { color: var(--text-2); }
+.wcard.boxed { gap: 20px; }
+.wnum { font-weight: 500; letter-spacing: -.04em; }
+pre, .term-wrap { box-shadow: none; }
+dialog, .menu { background: var(--surface-2); box-shadow: var(--pop); }
+dialog::backdrop { background: rgba(0,0,0,.66); }
+.dlg-head { padding-block: 22px; }
+.login .card { padding: clamp(24px, 5vw, 40px); border-radius: var(--radius-lg); gap: 22px; }
+.login .brand { font-weight: 550; }
+@media (hover: hover) and (pointer: fine) {
+  .nav a:hover, .command-option:hover { background: var(--hover); }
+  .card.mod:hover, .member:hover { border-color: var(--line-2); }
+  .btn.primary:hover { box-shadow: inset 0 1px 0 rgba(255,255,255,.25), 0 0 14px color-mix(in srgb, var(--accent) 12%, transparent); }
+}
+@media (min-width: 861px) {
+  html[data-layout="sidebar"] .shell { grid-template-columns: 248px minmax(0, 1fr); }
+  .side { padding: 24px 16px 16px; }
+  .top { height: 72px; }
+  main { padding-top: 32px; }
+}
+@media (max-width: 860px) {
+  .page-head { margin-bottom: 22px; }
+  .btn:not(.icon) { white-space: normal; max-width: 100%; height: auto; }
+  .dox .row { flex-wrap: wrap; }
+  .dox .row > .grow { flex-basis: 100%; }
+  .doxcols { max-width: 100%; }
+  .page-head h1 { font-size: calc(28px * var(--fs)); }
+  .top { height: auto; min-height: 64px; }
+  .btn, .btn.sm, .btn.icon, .btn.sm.icon { min-height: 44px; }
+  .btn.icon, .btn.sm.icon { min-width: 44px; }
+  .side { background: var(--surface); }
+  .ftable td { height: 52px; }
+  dialog { max-height: calc(100dvh - 24px); }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .side, .top, dialog, .menu { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; background-color: var(--surface); }
+}
+@media (prefers-contrast: more) {
+  .card, .wcard.boxed, .health-strip, dialog, .menu { border-color: var(--line-2); box-shadow: none; }
+}
+@media (forced-colors: active) {
+  .nav a[aria-current="page"], .btn.primary, .seg button[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+}
+html[data-shadow="flat"] .card, html[data-shadow="flat"] .wcard.boxed { box-shadow: none; }
+/* Keep OLED and high-contrast surfaces free of decorative rims. */
+html:is([data-skin="oled"], [data-skin^="contrast-"]) { --rim: transparent; }
+/* ===== end Smoked material system ===== */
 </style>
 </head>
 <body>
@@ -3393,7 +3494,7 @@ addEventListener('scroll', closeMenu, true);
 // tests/dashboard-prefs.test.cjs can run it on its own. Rendering is in "Appearance" below.
 const PREFS_V = 1, PREFS_MAX_BYTES = 256 * 1024;
 const SKINS = [
-  {id: 'homedroid-dark', name: 'Homedroid Dark', dark: true, bg: '#101114', surface: '#18191e', text: '#f0f1f5', accent: '#a6a2ff'},
+  {id: 'homedroid-dark', name: 'Homedroid Dark', dark: true, bg: '#0c0c0d', surface: '#181819', text: '#f5f4f2', accent: '#ffa45b'},
   {id: 'homedroid-light', name: 'Homedroid Light', dark: false, bg: '#f6f7f9', surface: '#ffffff', text: '#15171c', accent: '#4f46e5'},
   {id: 'oled', name: 'OLED Black', dark: true, bg: '#000000', surface: '#0b0b0d', text: '#e8e9ee', accent: '#8cb4ff'},
   {id: 'midnight', name: 'Midnight Blue', dark: true, bg: '#0a0f1f', surface: '#111a33', text: '#e9eeff', accent: '#7fa6ff'},
@@ -3486,7 +3587,7 @@ function defaultWidgets() {
 function defaultPrefs() {
   return {
     v: PREFS_V, updated: 0,
-    theme: {mode: 'system', skin: 'homedroid-dark', light: 'homedroid-light', dark: 'homedroid-dark', accent: '', radius: 'rounded', density: 'comfortable', shadow: 'soft', bg: 'none'},
+    theme: {mode: 'fixed', skin: 'homedroid-dark', light: 'homedroid-light', dark: 'homedroid-dark', accent: '', radius: 'rounded', density: 'comfortable', shadow: 'soft', bg: 'none'},
     font: {ui: 'system', head: 'inherit', mono: 'jetbrains', uiCustom: '', headCustom: '', monoCustom: '', scale: 100, lh: 'normal', hw: 650, tnum: true},
     layout: {shell: 'sidebar', width: 'wide', overview: 'cards', sidebar: 'expanded'},
     oled: {shift: false, idleMin: null, dim: false, lowLum: false, swap: false, keepOn: false},
@@ -3568,6 +3669,7 @@ function migratePrefs(raw, legacyTheme) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw) || !Object.keys(raw).length) {
     const p = defaultPrefs();
     if (legacyTheme === 'dark' || legacyTheme === 'light') { p.theme.mode = 'fixed'; p.theme.skin = legacyTheme === 'dark' ? 'homedroid-dark' : 'homedroid-light'; }
+    if (legacyTheme === 'auto') p.theme.mode = 'system';
     return p;
   }
   const p = {...raw};
@@ -9880,7 +9982,7 @@ function drawMp() {
 }
 const mpLookNow = () => mpLookResolve(mp.model.look, mpProf().look, mpPage().look);
 function mpKeyStyle(b, css) {
-  const color = css.keyColor || b.color || '#285A78', shadows = [...css.shadows];
+  const color = css.keyColor || b.color || '#202021', shadows = [...css.shadows];
   if (b.id === mp.sel && shadows.length) shadows.push('0 0 0 2px var(--accent)');
   return `background:${css.gradient ? `linear-gradient(135deg,color-mix(in srgb,${color} 91%,#fff),${color},color-mix(in srgb,${color} 87%,#000))` : color};color:${css.textColor || b.textColor || '#FFFFFF'};${css.key}${shadows.length ? `;box-shadow:${shadows.join(',')}` : ''}${css.inside ? ';flex-direction:row' : ''}`;
 }
@@ -9960,7 +10062,7 @@ function drawMpKey() {
       <button class="btn ghost sm icon danger" data-act="mpDelKey" title="Delete" aria-label="Delete key">${icon('trash')}</button></div>
     <div class="fgrid"><label class="field">Label${mpIn('label', b.label, 'Mute mic', 'maxlength="80"')}</label>
       <div class="fgrid" style="grid-template-columns:1fr 1fr;gap:8px"><label class="field">Row${mpSel('Row', 'row', Array.from({length: p.rows}, (_, i) => [i, i + 1]), b.row, 'data-n')}</label><label class="field">Column${mpSel('Column', 'col', Array.from({length: p.cols}, (_, i) => [i, i + 1]), b.col, 'data-n')}</label></div></div>
-    <div class="fgrid"><label class="field">Key colour<span class="row"><input type="color" data-input="mpColor" data-f="color" value="${esc(b.color || '#285A78')}" style="width:52px;padding:2px"><input class="mono" data-input="mpColor" data-f="color" value="${esc(b.color || '#285A78')}" maxlength="7" aria-label="Key colour hex"></span></label>
+    <div class="fgrid"><label class="field">Key colour<span class="row"><input type="color" data-input="mpColor" data-f="color" value="${esc(b.color || '#202021')}" style="width:52px;padding:2px"><input class="mono" data-input="mpColor" data-f="color" value="${esc(b.color || '#202021')}" maxlength="7" aria-label="Key colour hex"></span></label>
       <label class="field">Text colour<span class="row"><input type="color" data-input="mpColor" data-f="textColor" value="${esc(b.textColor || '#FFFFFF')}" style="width:52px;padding:2px"><input class="mono" data-input="mpColor" data-f="textColor" value="${esc(b.textColor || '#FFFFFF')}" maxlength="7" aria-label="Text colour hex"></span></label></div>
     <div class="field"><span>Icon</span><div class="iconpick">${Object.keys(MP_ICONS).map(n => `<button type="button" class="${b.icon === n && !b.emoji ? 'on' : ''}" data-act="mpIconPick" data-name="${n}" title="${n}" aria-label="${n}" aria-pressed="${b.icon === n && !b.emoji}">${mpIcon(n)}</button>`).join('')}</div>
       <label class="row" style="gap:8px"><span class="hint nowrap">Or an emoji</span><input data-input="mpField" data-f="emoji" value="${esc(b.emoji || '')}" maxlength="8" placeholder="🎧" style="max-width:120px" aria-label="Emoji"></label></div>

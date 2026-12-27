@@ -144,4 +144,31 @@ class AppArchiveTest {
         AppArchive.write(listOf(AppArchive.Root("data1", src)), out)
         assertThrows(IOException::class.java) { AppArchive.read(listOf(AppArchive.Root("data0", tmp.newFolder("d0"))), ByteArrayInputStream(out.toByteArray())) }
     }
+    @Test fun shrinkingFilesNeverGetSilentlyPadded() {
+        val source = tmp.newFolder("shrinking")
+        val file = File(source, "db").apply { writeBytes(ByteArray(400_000) { 7 }) }
+        var shrunk = false
+        val sink = object : java.io.OutputStream() {
+            override fun write(b: Int) {}
+            override fun write(b: ByteArray, off: Int, len: Int) {
+                if (!shrunk) {
+                    shrunk = true
+                    java.io.RandomAccessFile(file, "rw").use { it.setLength(0) }
+                }
+            }
+        }
+        val error = assertThrows(IOException::class.java) { AppArchive.write(listOf(AppArchive.Root("data0", source)), sink) }
+        assertTrue(error.message!!.contains("file shrank"))
+    }
+
+    @Test fun unreadableSubtreesFailRatherThanDisappearFromTheArchive() {
+        val source = tmp.newFolder("unreadable")
+        val denied = File(source, "denied").apply { mkdirs(); File(this, "db").writeText("important") }
+        try {
+            denied.setReadable(false, false); denied.setExecutable(false, false)
+            assumeTrue("test requires filesystem permission enforcement", !denied.canRead())
+            assertThrows(IOException::class.java) { AppArchive.write(listOf(AppArchive.Root("data0", source)), ByteArrayOutputStream()) }
+        } finally { denied.setReadable(true, true); denied.setExecutable(true, true) }
+    }
+
 }

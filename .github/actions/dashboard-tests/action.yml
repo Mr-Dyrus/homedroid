@@ -1,0 +1,11 @@
+name: Dashboard tests
+description: The same complete Node suite and runtime for PRs and releases
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      with:
+        node-version: 24
+    - name: Dashboard and helper tests
+      shell: bash
+      run: node tools/test.mjs --suite node --strict --no-install

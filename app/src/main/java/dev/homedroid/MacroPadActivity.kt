@@ -172,7 +172,7 @@ class MacroPadActivity : MobileActivity() {
             ?: button?.optString(name)?.takeIf { it.isNotEmpty() && it != "null" } ?: default
         // A look's key color replaces every key's own color, except a toggled key that sets its own.
         val color = state?.optString("color")?.takeIf { it.isNotEmpty() }?.let(Color::parseColor) ?: look.keyColor
-            ?: Color.parseColor(value("color", if (ui.dark) "#263142" else "#E4E9F2"))
+            ?: Color.parseColor(value("color", if (ui.dark) "#202021" else "#EDEBE8"))
         val fg = if (button == null) (if (look.themedBackground) onBackground else ui.p.onSurfaceVariant)
             else look.fontColor ?: Color.parseColor(value("textColor", "#FFFFFF"))
         val label = value("label", if (editing) "Add key" else "")

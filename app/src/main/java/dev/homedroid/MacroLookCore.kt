@@ -127,7 +127,7 @@ object MacroLookCore {
         return Look(
             if (type == "image" && str("bg.image") == null) "app" else type, clr("bg.color") ?: 0xFF101418.toInt(), stops, num("bg.angle", 135), str("bg.image"), num("bg.blur", 0), num("bg.dim", 0),
             str("font.family") ?: "system", str("font.custom"), num("font.weight", 500), num("font.scale", 100) / 100f, str("font.position") ?: "below", clr("font.color"), merged["font.upper"] == true,
-            num("key.radius", 20), num("key.gap", 6), num("key.border", 1), clr("key.borderColor"), num("key.glow", 0), num("key.shadow", 0), merged["key.gradient"] as? Boolean ?: true, clr("key.color"),
+            num("key.radius", 20), num("key.gap", 6), num("key.border", 1), clr("key.borderColor"), num("key.glow", 0), num("key.shadow", 0), merged["key.gradient"] as? Boolean ?: false, clr("key.color"),
             num("icon.size", 30), clr("icon.tint"),
         )
     }

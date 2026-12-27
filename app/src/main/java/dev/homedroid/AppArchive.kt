@@ -83,8 +83,8 @@ object AppArchive {
                         var left = size
                         while (left > 0) {
                             val n = input.read(buf, 0, minOf(buf.size.toLong(), left).toInt())
-                            // A file that shrank while copying is padded; the app is stopped, so this is rare.
-                            if (n < 0) { buf.fill(0); while (left > 0) { val k = minOf(buf.size.toLong(), left).toInt(); data.write(buf, 0, k); left -= k }; break }
+                            // Never publish a successful archive with fabricated file contents.
+                            if (n < 0) throw IOException("file shrank while archiving: $name")
                             data.write(buf, 0, n)
                             left -= n
                             sent += n
@@ -117,6 +117,13 @@ object AppArchive {
             if (type == 'E') break
             val name = data.readUTF()
             val target = resolve(byName, name)
+            byName.getValue(name.substringBefore('/')).skip?.let { skip ->
+                val path = target.toPath().toAbsolutePath().normalize()
+                val excluded = skip.toPath().toAbsolutePath().normalize()
+                if (path.startsWith(excluded) || type != 'D' && excluded.startsWith(path)) {
+                    throw IOException("archive writes into an excluded library")
+                }
+            }
             // Only a folder may be named after a root: a link or file there would replace the module's own folder
             // (for example with a link into Homedroid's private files), and every later entry would be refused too late.
             if (foldersOnly && type != 'D' && '/' !in name) throw IOException("archive replaces a root")
@@ -167,7 +174,7 @@ object AppArchive {
         for (root in roots) {
             val base = root.dir.toPath()
             // A root may also be a single file (copying one file between phones).
-            if (!Files.exists(base, LinkOption.NOFOLLOW_LINKS)) continue
+            if (Files.notExists(base, LinkOption.NOFOLLOW_LINKS)) continue
             val skip = root.skip?.canonicalFile?.toPath()
             Files.walkFileTree(base, object : SimpleFileVisitor<Path>() {
                 override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
@@ -181,7 +188,7 @@ object AppArchive {
                     return FileVisitResult.CONTINUE
                 }
 
-                override fun visitFileFailed(file: Path, exc: IOException) = FileVisitResult.CONTINUE
+                override fun visitFileFailed(file: Path, exc: IOException): FileVisitResult = throw exc
             })
         }
     }

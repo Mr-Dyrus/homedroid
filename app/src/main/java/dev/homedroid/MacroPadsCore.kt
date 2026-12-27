@@ -133,7 +133,7 @@ object MacroPadsCore {
     }
     fun starter(): JSONObject {
         val buttons = JSONArray()
-        fun add(label: String, icon: String, a: JSONObject, color: String = "#285A78", disabled: Boolean = false) {
+        fun add(label: String, icon: String, a: JSONObject, color: String = "#202021", disabled: Boolean = false) {
             val i = buttons.length()
             buttons.put(JSONObject().put("id", "b-${i + 1}").put("row", i / 5).put("col", i % 5).put("label", label)
                 .put("icon", icon).put("color", color).put("textColor", "#FFFFFF").put("action", a).put("disabled", disabled))
@@ -141,11 +141,11 @@ object MacroPadsCore {
         fun media(k: String) = JSONObject().put("kind", "media").put("key", k)
         fun hotkey(vararg keys: String) = JSONObject().put("kind", "hotkey").put("keys", JSONArray(keys.toList()))
         add("Play / pause", "play", media("play_pause")); add("Previous", "previous", media("previous")); add("Next", "next", media("next"))
-        add("Mute mic", "mic-off", hotkey("ctrl", "shift", "m"), "#67509B")
+        add("Mute mic", "mic-off", hotkey("ctrl", "shift", "m"), "#38291F")
         buttons.getJSONObject(3).put("toggle", JSONObject().put("label", "Unmute mic").put("icon", "mic").put("color", "#A53E54"))
         add("Screenshot", "screenshot", JSONObject().put("kind", "key").put("key", "printscreen"))
         add("Volume down", "volume-down", media("volume_down")); add("Volume up", "volume-up", media("volume_up")); add("Mute", "volume-mute", media("mute"))
-        add("Lock screen", "lock", hotkey("meta", "l"), "#67509B")
+        add("Lock screen", "lock", hotkey("meta", "l"), "#38291F")
         add("Browser", "browser", JSONObject().put("kind", "open").put("target", "https://example.com"))
         add("Copy", "copy", hotkey("ctrl", "c")); add("Paste", "paste", hotkey("ctrl", "v")); add("Undo", "undo", hotkey("ctrl", "z")); add("Redo", "redo", hotkey("ctrl", "shift", "z"))
         add("Home Assistant", "light", JSONObject().put("kind", "http").put("method", "POST").put("url", "http://homeassistant.local:8123/api/webhook/REPLACE_ME").put("body", ""), "#806331", true)

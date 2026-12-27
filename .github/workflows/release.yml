@@ -71,15 +71,8 @@ jobs:
           ./gradlew --no-daemon testDebugUnitTest lintDebug assembleRelease
           rm -f "$RUNNER_TEMP/release.jks"
 
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: 24
-
-      - name: Check dashboard behavior
-        run: |
-          node tests/ipcam-dashboard.test.cjs
-          node tests/cluster-dashboard.test.cjs
-          node tests/mobile-dashboard.test.cjs
+      - name: Check all dashboard and helper behavior
+        uses: ./.github/actions/dashboard-tests
 
       - name: Collect APKs
         run: |

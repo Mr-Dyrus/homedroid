@@ -18,12 +18,12 @@ class Config(ctx: Context) {
 
     /** Native phone interface only: system, light, dark or oled (true black for OLED screens). */
     var appearance: String
-        get() = prefs.getString("appearance", "system")!!
+        get() = prefs.getString("appearance", "dark")!!
         set(v) = prefs.edit().putString("appearance", v).apply()
 
     /** Native phone interface only: colours from the wallpaper on Android 12+. */
     var dynamicColor: Boolean
-        get() = prefs.getBoolean("dynamic_color", true)
+        get() = prefs.getBoolean("dynamic_color", false)
         set(v) = prefs.edit().putBoolean("dynamic_color", v).apply()
 
     /** Overview only: hold the screen on, for a phone used as a status display. Off lets it time out. */
@@ -257,6 +257,11 @@ class Config(ctx: Context) {
     fun isDisabled(id: String) = prefs.getBoolean("disabled.$id", false)
 
     fun setDisabled(id: String, off: Boolean) = prefs.edit().putBoolean("disabled.$id", off).apply()
+
+    /** Restore publication must survive process death before any live files are moved. */
+    fun setDisabledDurably(id: String, off: Boolean) {
+        check(prefs.edit().putBoolean("disabled.$id", off).commit()) { "Could not persist the restore safety stop" }
+    }
 
     /** Modules [id] waits for before it starts (the user's choice, on top of the catalog's); see [StartOrderCore]. */
     fun startAfter(id: String): List<String> = StartOrderCore.parse(prefs.getString("startafter.$id", null))

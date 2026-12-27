@@ -4,6 +4,7 @@
 //   node tools/test.mjs                  all suites; installs a pinned jq if it is missing
 //   node tools/test.mjs --suite node     only some suites: node, jvm, desktop (repeatable)
 //   node tools/test.mjs --no-install     never download anything (also HOMEDROID_NO_INSTALL=1)
+//   node tools/test.mjs --strict         require all selected suites and their prerequisites
 //   node tools/test.mjs --list           show what was detected and what would run, then stop
 //
 // Suites:
@@ -49,19 +50,22 @@ export const JQ = {
 // --- arguments ------------------------------------------------------------------------------
 
 export function parseArgs(argv) {
-  const opts = {suites: [], install: process.env.HOMEDROID_NO_INSTALL !== '1', list: false};
+  const opts = {suites: [], install: process.env.HOMEDROID_NO_INSTALL !== '1', list: false, strict: false, required: []};
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--suite') {
       const s = argv[++i];
       if (!SUITES.includes(s)) throw new Error(`unknown suite "${s}"; use ${SUITES.join(', ')}`);
       opts.suites.push(s);
+      opts.required.push(s);
     } else if (a === '--no-install') opts.install = false;
+    else if (a === '--strict' || a === '--require-all') opts.strict = true;
     else if (a === '--list') opts.list = true;
     else if (a === '-h' || a === '--help') opts.help = true;
     else throw new Error(`unknown option ${a}`);
   }
   if (!opts.suites.length) opts.suites = [...SUITES];
+  if (opts.strict) opts.required = [...opts.suites];
   return opts;
 }
 
@@ -251,8 +255,12 @@ export function plan(d, env) {
           cwd: ROOT, windowsVerbatimArguments: true}
         : {cmd: path.join(ROOT, 'gradlew'), args: ['--no-daemon', 'testDebugUnitTest'], cwd: ROOT},
     desktop: !d.cargo ? 'no cargo: install Rust from rustup.rs'
-      : {cmd: 'cargo', args: ['test', '--locked'], cwd: path.join(ROOT, 'desktop')},
+      : {cmd: 'cargo', args: ['test', '--locked', '--workspace'], cwd: path.join(ROOT, 'desktop')},
   };
+}
+
+export function resultCode(results, opts) {
+  return results.some(r => r.status === 'FAILED' || r.status === 'skipped' && opts.required.includes(r.suite)) ? 1 : 0;
 }
 
 function fmtMs(ms) { return ms < 60_000 ? `${(ms / 1000).toFixed(1)}s` : `${Math.floor(ms / 60_000)}m ${Math.round(ms % 60_000 / 1000)}s`; }
@@ -316,7 +324,9 @@ async function main() {
 
   const results = [];
   for (const s of opts.suites) {
-    const step = steps[s];
+    const missingShell = !d.sh ? ['sh'] : d.shellMissing ?? [];
+    const step = s === 'node' && opts.required.includes(s) && missingShell.length
+      ? `missing shell tools: ${missingShell.join(', ')}` : steps[s];
     if (typeof step === 'string') { results.push({suite: s, status: 'skipped', why: step}); continue; }
     log(`--- ${s} ---`);
     const r = await run(step.cmd, step.args, {cwd: step.cwd, env, windowsVerbatimArguments: step.windowsVerbatimArguments});
@@ -325,7 +335,7 @@ async function main() {
 
   console.log('\n[test] summary');
   for (const r of results) console.log(`  ${r.suite.padEnd(8)} ${r.status.padEnd(8)} ${r.ms != null ? fmtMs(r.ms).padStart(7) : '       '}  ${r.why}`);
-  process.exitCode = results.some(r => r.status === 'FAILED') ? 1 : 0;
+  process.exitCode = resultCode(results, opts);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

@@ -8,8 +8,8 @@ import android.os.Build
 /**
  * Design tokens for the phone screens: colour roles, type scale, shapes and spacing.
  *
- * Colour roles follow Material 3. On Android 12+ they come from the wallpaper-based system
- * palette (unless the user turned that off); otherwise from a curated Homedroid teal scheme.
+ * Semantic colour roles retain the Android system mapping when explicitly selected. The
+ * default is smoked graphite with warm orange, shared with the dashboard and companion.
  * Success and warning have no system palette, so they always use the curated values.
  */
 data class Palette(
@@ -88,30 +88,30 @@ data class Palette(
 
         private fun curatedDark() = Palette(
             dark = true,
-            background = c("#0E1415"), surfaceLowest = c("#090F10"), surfaceLow = c("#161D1E"),
-            surfaceContainer = c("#1A2122"), surfaceHigh = c("#242B2C"), surfaceHighest = c("#2F3637"),
-            onSurface = c("#DEE4E3"), onSurfaceVariant = c("#BEC9C6"), outline = c("#889390"), outlineVariant = c("#3F4947"),
-            primary = c("#7DD8C0"), onPrimary = c("#00382D"), primaryContainer = c("#005142"), onPrimaryContainer = c("#99F5DB"),
-            secondary = c("#B1CCC3"), secondaryContainer = c("#334B44"), onSecondaryContainer = c("#CDE8DF"),
-            tertiary = c("#A9CBE5"), tertiaryContainer = c("#284B61"), onTertiaryContainer = c("#C8E6FF"),
-            error = c("#FFB4AB"), onError = c("#690005"), errorContainer = c("#93000A"), onErrorContainer = c("#FFDAD6"),
-            success = c("#86D993"), successContainer = c("#0F5223"), onSuccessContainer = c("#A2F5AD"),
-            warning = c("#F5BF6B"), warningContainer = c("#5C4300"), onWarningContainer = c("#FFDEA8"),
-            inverseSurface = c("#DEE4E3"), inverseOnSurface = c("#2B3231"), inversePrimary = c("#006B58"),
+            background = c("#0C0C0D"), surfaceLowest = c("#101011"), surfaceLow = c("#141415"),
+            surfaceContainer = c("#181819"), surfaceHigh = c("#202021"), surfaceHighest = c("#29292B"),
+            onSurface = c("#F5F4F2"), onSurfaceVariant = c("#C2C0BD"), outline = c("#77777C"), outlineVariant = c("#353537"),
+            primary = c("#FFA45B"), onPrimary = c("#241307"), primaryContainer = c("#38291F"), onPrimaryContainer = c("#FFDCC2"),
+            secondary = c("#C2C0BD"), secondaryContainer = c("#292625"), onSecondaryContainer = c("#F5E8DF"),
+            tertiary = c("#D6BDA9"), tertiaryContainer = c("#302822"), onTertiaryContainer = c("#F4DFCD"),
+            error = c("#FF9296"), onError = c("#240A0E"), errorContainer = c("#402025"), onErrorContainer = c("#FFDADD"),
+            success = c("#78DBA9"), successContainer = c("#17352A"), onSuccessContainer = c("#B5F1D2"),
+            warning = c("#F2C471"), warningContainer = c("#392E1C"), onWarningContainer = c("#FFE3AE"),
+            inverseSurface = c("#E9E7E4"), inverseOnSurface = c("#242322"), inversePrimary = c("#8B430E"),
         )
 
         private fun curatedLight() = Palette(
             dark = false,
-            background = c("#F5FAF8"), surfaceLowest = c("#FFFFFF"), surfaceLow = c("#EFF5F2"),
-            surfaceContainer = c("#E9EFEC"), surfaceHigh = c("#E3EAE7"), surfaceHighest = c("#DEE4E1"),
-            onSurface = c("#171D1C"), onSurfaceVariant = c("#3F4947"), outline = c("#6F7977"), outlineVariant = c("#BEC9C6"),
-            primary = c("#006B58"), onPrimary = c("#FFFFFF"), primaryContainer = c("#9EF2DA"), onPrimaryContainer = c("#002019"),
-            secondary = c("#4A635C"), secondaryContainer = c("#CDE8DF"), onSecondaryContainer = c("#06201A"),
-            tertiary = c("#42637A"), tertiaryContainer = c("#C8E6FF"), onTertiaryContainer = c("#001E2F"),
-            error = c("#BA1A1A"), onError = c("#FFFFFF"), errorContainer = c("#FFDAD6"), onErrorContainer = c("#410002"),
-            success = c("#1B6D2F"), successContainer = c("#A4F4AE"), onSuccessContainer = c("#002109"),
-            warning = c("#7C5800"), warningContainer = c("#FFDEA8"), onWarningContainer = c("#271900"),
-            inverseSurface = c("#2B3231"), inverseOnSurface = c("#ECF2EF"), inversePrimary = c("#7DD8C0"),
+            background = c("#F6F5F3"), surfaceLowest = c("#FFFFFF"), surfaceLow = c("#F3F1EF"),
+            surfaceContainer = c("#EDEBE8"), surfaceHigh = c("#E6E3DF"), surfaceHighest = c("#DFDCD8"),
+            onSurface = c("#211F1C"), onSurfaceVariant = c("#58534E"), outline = c("#79716A"), outlineVariant = c("#CAC4BE"),
+            primary = c("#934507"), onPrimary = c("#FFFFFF"), primaryContainer = c("#FFDEC6"), onPrimaryContainer = c("#351600"),
+            secondary = c("#6D5849"), secondaryContainer = c("#EDE0D6"), onSecondaryContainer = c("#2B211A"),
+            tertiary = c("#765942"), tertiaryContainer = c("#F1DFD0"), onTertiaryContainer = c("#2E1D10"),
+            error = c("#AC2536"), onError = c("#FFFFFF"), errorContainer = c("#FFE0E2"), onErrorContainer = c("#41000B"),
+            success = c("#20663F"), successContainer = c("#CEF2DC"), onSuccessContainer = c("#082815"),
+            warning = c("#795500"), warningContainer = c("#FFE5B3"), onWarningContainer = c("#2B1C00"),
+            inverseSurface = c("#292724"), inverseOnSurface = c("#F5F1EC"), inversePrimary = c("#FFA45B"),
         )
 
         /**
@@ -183,14 +183,14 @@ data class Palette(
 
 /** Material 3 type scale: size (sp), weight, line height (sp) and tracking. */
 enum class TypeStyle(val size: Float, val weight: Int, val line: Float, val tracking: Float = 0f) {
-    DisplaySmall(36f, 400, 44f),
-    HeadlineMedium(28f, 400, 36f),
-    HeadlineSmall(24f, 400, 32f),
-    TitleLarge(22f, 400, 28f),
+    DisplaySmall(36f, 500, 44f),
+    HeadlineMedium(28f, 500, 36f, -0.025f),
+    HeadlineSmall(24f, 500, 32f, -0.02f),
+    TitleLarge(22f, 500, 28f, -0.02f),
     TitleMedium(16f, 500, 24f, 0.009f),
     TitleSmall(14f, 500, 20f, 0.007f),
-    BodyLarge(16f, 400, 24f, 0.03f),
-    BodyMedium(14f, 400, 20f, 0.018f),
+    BodyLarge(16f, 400, 24f),
+    BodyMedium(14f, 400, 20f),
     BodySmall(12f, 400, 16f, 0.033f),
     LabelLarge(14f, 500, 20f, 0.007f),
     LabelMedium(12f, 500, 16f, 0.04f),

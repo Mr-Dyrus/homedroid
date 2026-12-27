@@ -148,10 +148,10 @@ class MainActivity : MobileActivity() {
     }
 
     private fun buildHero(): LinearLayout {
-        heroBg = design.shape(p.surfaceHigh, Shape.LG)
+        heroBg = design.shape(p.surfaceContainer, Shape.XL - 4, p.outlineVariant)
         hero = design.column().apply {
             background = heroBg
-            setPadding(design.dp(Space.MD), design.dp(Space.MD), design.dp(Space.MD), design.dp(Space.MD))
+            setPadding(design.dp(Space.XL), design.dp(Space.XL), design.dp(Space.XL), design.dp(Space.XL))
             layoutParams = design.lp()
         }
         val state = design.column()
@@ -512,28 +512,18 @@ class MainActivity : MobileActivity() {
         }
     }
 
-    /** Colours the hero by server state: primary container when on, a neutral surface when off. */
+    /** Keep content smoked and neutral; status and the control carry the server state. */
     private fun paintHero(on: Boolean) {
         if (heroOnline == on) return
-        val first = heroOnline == null
         heroOnline = on
-        val bg = if (on) p.primaryContainer else p.surfaceHigh
-        val ink = if (on) p.onPrimaryContainer else p.onSurface
-        val soft = if (on) p.alpha(p.onPrimaryContainer, 0.8f) else p.onSurfaceVariant
-        fun apply(b: Int, i: Int, s: Int) {
-            heroBg.setColor(b)
-            heroTexts.forEach { it.setTextColor(i) }
-            summary.setTextColor(s); phone.setTextColor(s); connectLabel.setTextColor(s); noAddress.setTextColor(s)
-            heroIcons.forEach { it.color = s }
-        }
-        if (first) apply(bg, ink, soft)
-        else {
-            val oldBg = if (!on) p.primaryContainer else p.surfaceHigh
-            design.animateColor(oldBg, bg) { heroBg.setColor(it) }
-            apply(bg, ink, soft)
-        }
-        connectBg.setColor(p.alpha(ink, 0.06f))
-        if (on) toggle.paint(p.onPrimaryContainer, p.primaryContainer) else toggle.paint(ButtonKind.Filled)
+        heroBg.setColor(p.surfaceContainer)
+        heroBg.setStroke(design.dp(1), if (on) Palette.mix(p.outlineVariant, p.primary, 0.2f) else p.outlineVariant)
+        heroTexts.forEach { it.setTextColor(p.onSurface) }
+        summary.setTextColor(p.onSurfaceVariant); phone.setTextColor(p.onSurfaceVariant)
+        connectLabel.setTextColor(p.onSurfaceVariant); noAddress.setTextColor(p.onSurfaceVariant)
+        heroIcons.forEach { it.color = p.onSurfaceVariant }
+        connectBg.setColor(p.surfaceLowest)
+        toggle.paint(if (on) ButtonKind.Tonal else ButtonKind.Filled)
         toggle.icon = if (on) Icon.Stop else Icon.Power
     }
 

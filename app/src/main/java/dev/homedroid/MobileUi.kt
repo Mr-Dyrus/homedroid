@@ -78,7 +78,7 @@ object AppLocale {
 }
 
 /**
- * Homedroid's native design system: Material 3 (Expressive) components built from framework
+ * Homedroid's smoked design system: lightweight components built from framework
  * views only. Tokens live in UiTokens.kt, icons in Icons.kt, custom-drawn widgets in UiWidgets.kt.
  */
 class MobileUi(val activity: Activity) {
@@ -119,11 +119,18 @@ class MobileUi(val activity: Activity) {
         if (strokeColor != null) setStroke(dpf(strokeDp).toInt().coerceAtLeast(1), strokeColor)
     }
 
+    /** Static smoked surface. No backdrop capture or hardware layer is allocated. */
+    fun smoke(color: Int = containerColor, radius: Int = Shape.XL - 4): Drawable =
+        if (!p.dark) shape(color, radius, p.outlineVariant)
+        else SmokeDrawable(color, dpf(radius.toFloat()), p.outlineVariant,
+            p.alpha(Color.WHITE, if (p.background == Color.BLACK) 0.025f else 0.09f), dpf(1f))
+
     /** A shape with separate top and bottom radii (dp), for grouped lists and sheets. */
     fun corners(color: Int, top: Int, bottom: Int) = GradientDrawable().apply {
         setColor(color)
         val t = dpf(top.toFloat()); val b = dpf(bottom.toFloat())
         cornerRadii = floatArrayOf(t, t, t, t, b, b, b, b)
+        if (p.dark) setStroke(dp(1), p.outlineVariant)
     }
 
     fun oval(color: Int) = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(color) }
@@ -133,7 +140,8 @@ class MobileUi(val activity: Activity) {
         RippleDrawable(ColorStateList.valueOf(p.alpha(color, 0.12f)), content, mask)
 
     /** Press feedback: a subtle scale, as in Material 3 Expressive. */
-    fun pressScale(view: View, scale: Float = 0.97f) {
+    fun pressScale(view: View, scale: Float = 0.985f) {
+        if (!Motion.enabled()) { view.stateListAnimator = null; return }
         view.stateListAnimator = StateListAnimator().apply {
             addState(intArrayOf(android.R.attr.state_pressed), ObjectAnimator.ofPropertyValuesHolder(view,
                 PropertyValuesHolder.ofFloat(View.SCALE_X, scale), PropertyValuesHolder.ofFloat(View.SCALE_Y, scale)).setDuration(Motion.SHORT))
@@ -247,9 +255,9 @@ class MobileUi(val activity: Activity) {
         for (i in 0 until container.childCount) {
             val v = container.getChildAt(i)
             if (v.visibility != View.VISIBLE) continue
-            v.alpha = 0f; v.translationY = dpf(16f)
+            v.alpha = 0f; v.translationY = dpf(6f)
             v.animate().alpha(1f).translationY(0f).setStartDelay(delay).setDuration(Motion.LONG).setInterpolator(Motion.decelerate).start()
-            delay = (delay + 35).coerceAtMost(280)
+            delay = (delay + 15).coerceAtMost(90)
         }
     }
 
@@ -300,7 +308,7 @@ class MobileUi(val activity: Activity) {
         applyWindow()
         activity.window.setBackgroundDrawable(ColorDrawable(p.background))
         val shell = column().apply { setBackgroundColor(p.background) }
-        val content = column().apply { setPadding(dp(Space.GUTTER), dp(Space.SM), dp(Space.GUTTER), dp(Space.LG)) }
+        val content = column().apply { setPadding(dp(Space.GUTTER), dp(Space.LG), dp(Space.GUTTER), dp(Space.XXL)) }
         val canvas = object : FrameLayout(activity) {
             override fun onMeasure(widthSpec: Int, heightSpec: Int) {
                 content.layoutParams.width = minOf(View.MeasureSpec.getSize(widthSpec), dp(maxWidth))
@@ -311,7 +319,7 @@ class MobileUi(val activity: Activity) {
 
         val small: TextView? = title?.let { text(it, TypeStyle.TitleLarge) }
         if (title != null && small != null) {
-            val bar = row().apply { minimumHeight = dp(56); setPadding(dp(4), 0, dp(4), 0) }
+            val bar = row().apply { minimumHeight = dp(64); setPadding(dp(4), 0, dp(4), 0) }
             if (back) bar.addView(iconButton(Icon.ChevronRight, activity.getString(R.string.common_back)) { activity.finish() }.apply { rotation = backRotation })
             else bar.addView(View(activity), LinearLayout.LayoutParams(dp(12), 1))
             small.apply { if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true; setPadding(0, dp(Space.SM), 0, dp(Space.SM)) }
@@ -338,7 +346,7 @@ class MobileUi(val activity: Activity) {
         if (selected != null) {
             val tabs = listOf(Triple(activity.getString(R.string.nav_overview), Icon.Home, MainActivity::class.java), Triple(activity.getString(R.string.nav_apps), Icon.Apps, AppsActivity::class.java),
                 Triple(activity.getString(R.string.nav_settings), Icon.Settings, SettingsActivity::class.java))
-            val bar = row().apply { setBackgroundColor(p.surfaceContainer); setPadding(dp(8), dp(4), dp(8), dp(4)) }
+            val bar = row().apply { background = smoke(p.surfaceLow, Shape.LG); setPadding(dp(8), dp(8), dp(8), dp(4)) }
             for ((name, icon, target) in tabs) {
                 val on = target == selected
                 val item = column().apply {
@@ -346,13 +354,9 @@ class MobileUi(val activity: Activity) {
                     val pill = FrameLayout(activity).apply {
                         background = ripple(shape(if (on) p.secondaryContainer else Color.TRANSPARENT, Shape.FULL), shape(Color.WHITE, Shape.FULL))
                         isDuplicateParentStateEnabled = true
-                        addView(IconView(activity, icon, if (on) p.onSecondaryContainer else p.onSurfaceVariant), FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
+                        addView(IconView(activity, icon, if (on) p.primary else p.onSurfaceVariant), FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
                     }
                     addView(pill, LinearLayout.LayoutParams(dp(64), dp(32)))
-                    if (on && Motion.enabled()) {
-                        pill.scaleX = 0.5f
-                        pill.animate().scaleX(1f).setDuration(Motion.LONG).setInterpolator(Motion.emphasized).start()
-                    }
                     addView(text(name, TypeStyle.LabelMedium, if (on) p.onSurface else p.onSurfaceVariant).apply {
                         gravity = Gravity.CENTER; if (on) typeface = weighted(android.graphics.Typeface.SANS_SERIF, 700)
                         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -377,7 +381,7 @@ class MobileUi(val activity: Activity) {
         shell.setOnApplyWindowInsetsListener { _, insets ->
             val b = bars(insets)
             shell.setPadding(b.left, if (topBar == null) b.top else 0, b.right, 0)
-            topBar?.let { it.setPadding(dp(4), b.top, dp(4), 0); it.minimumHeight = dp(56) + b.top }
+            topBar?.let { it.setPadding(dp(4), b.top, dp(4), 0); it.minimumHeight = dp(64) + b.top }
             bottomInset = b.bottom
             if (navBar != null) {
                 navBar.setPadding(dp(8), dp(4), dp(8), dp(4) + b.bottom)
@@ -400,7 +404,7 @@ class MobileUi(val activity: Activity) {
     /** A list section title, aligned with the rows' content. */
     fun header(title: String, supporting: String? = null): LinearLayout = column().apply {
         setPadding(dp(Space.MD), dp(Space.MD), dp(Space.MD), dp(Space.XS))
-        addView(text(title, TypeStyle.TitleSmall, p.primary).apply { if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true })
+        addView(text(title, TypeStyle.TitleSmall, p.onSurfaceVariant).apply { if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true })
         if (supporting != null) addView(text(supporting, TypeStyle.BodySmall, p.onSurfaceVariant), lp(top = 2))
     }
 
@@ -408,7 +412,7 @@ class MobileUi(val activity: Activity) {
 
     /** A column whose visible children get Material 3 Expressive segmented corners and 2 dp gaps. */
     inner class GroupLayout : LinearLayout(activity) {
-        private var signature = ""
+        private var styled = emptyList<View>()
         init { orientation = VERTICAL }
         override fun onMeasure(widthSpec: Int, heightSpec: Int) {
             restyle()
@@ -420,10 +424,23 @@ class MobileUi(val activity: Activity) {
             return view
         }
         fun restyle() {
-            val visible = (0 until childCount).map(::getChildAt).filter { it.visibility != View.GONE && it.getTag(R.id.group_item) == true }
-            val sig = visible.joinToString { System.identityHashCode(it).toString() }
-            if (sig == signature) return
-            signature = sig
+            // Measurement is hot: only allocate/restyle when visible row identities change.
+            var count = 0
+            var changed = false
+            for (i in 0 until childCount) {
+                val v = getChildAt(i)
+                if (v.visibility != View.GONE && v.getTag(R.id.group_item) == true) {
+                    if (count >= styled.size || styled[count] !== v) changed = true
+                    count++
+                }
+            }
+            if (!changed && count == styled.size) return
+            val visible = ArrayList<View>(count)
+            for (i in 0 until childCount) {
+                val v = getChildAt(i)
+                if (v.visibility != View.GONE && v.getTag(R.id.group_item) == true) visible.add(v)
+            }
+            styled = visible
             visible.forEachIndexed { i, v ->
                 val top = if (i == 0) Shape.XL - 8 else Shape.XS
                 val bottom = if (i == visible.lastIndex) Shape.XL - 8 else Shape.XS
@@ -441,8 +458,7 @@ class MobileUi(val activity: Activity) {
 
     fun card(kind: CardKind = CardKind.Filled, color: Int? = null, padding: Int = Space.LG, radius: Int = Shape.XL - 4): LinearLayout = column().apply {
         val fill = color ?: when (kind) { CardKind.Filled -> containerColor; CardKind.Outlined -> p.background; CardKind.Elevated -> p.surfaceLow }
-        background = shape(fill, radius, if (kind == CardKind.Outlined) p.outlineVariant else null)
-        if (kind == CardKind.Elevated) elevation = dpf(2f)
+        background = smoke(fill, radius)
         setPadding(dp(padding), dp(padding), dp(padding), dp(padding))
         layoutParams = lp(bottom = Space.MD)
     }
@@ -554,7 +570,7 @@ class MobileUi(val activity: Activity) {
 
     fun colorsFor(kind: ButtonKind): Triple<Int, Int, Int?> = when (kind) {
         ButtonKind.Filled -> Triple(p.primary, p.onPrimary, null)
-        ButtonKind.Tonal -> Triple(p.secondaryContainer, p.onSecondaryContainer, null)
+        ButtonKind.Tonal -> Triple(p.secondaryContainer, p.onSecondaryContainer, p.outlineVariant)
         ButtonKind.Outlined -> Triple(Color.TRANSPARENT, p.primary, p.outlineVariant)
         ButtonKind.Text -> Triple(Color.TRANSPARENT, p.primary, null)
         ButtonKind.Danger -> Triple(p.errorContainer, p.onErrorContainer, null)
@@ -706,7 +722,7 @@ class MobileUi(val activity: Activity) {
     }
 
     fun banner(tone: Tone, icon: Icon, title: String, body: String? = null, actionLabel: String? = null, action: (() -> Unit)? = null): Banner {
-        val bg = shape(containerOf(tone), Shape.XL - 8)
+        val bg = shape(containerOf(tone), Shape.XL - 8, p.outlineVariant)
         val v = column().apply { background = bg; setPadding(dp(Space.LG), dp(Space.LG), dp(Space.LG), dp(if (actionLabel != null) Space.XS else Space.LG)); layoutParams = lp(bottom = Space.MD) }
         val top = row().apply { gravity = Gravity.TOP }
         val badge = IconView(activity, icon, onContainerOf(tone))
@@ -730,7 +746,7 @@ class MobileUi(val activity: Activity) {
         column().apply {
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(dp(Space.XXL), dp(Space.XXL), dp(Space.XXL), dp(Space.XXL))
-            background = shape(containerColor, Shape.XL - 8)
+            background = smoke(containerColor, Shape.XL - 8)
             val badgeBg = if (tone == Tone.Neutral) p.surfaceHighest else containerOf(tone)
             addView(iconBadge(icon, badgeBg, if (tone == Tone.Neutral) p.onSurfaceVariant else onContainerOf(tone), 56))
             addView(text(title, TypeStyle.TitleMedium).apply { gravity = Gravity.CENTER }, lp(-2, -2, top = Space.LG))
@@ -766,7 +782,7 @@ class MobileUi(val activity: Activity) {
 
     fun gaugeTile(icon: Icon, label: String, ring: Boolean = true): GaugeTile {
         val v = column().apply {
-            background = shape(containerColor, Shape.XL - 8)
+            background = smoke(containerColor, Shape.XL - 8)
             setPadding(dp(Space.MD), dp(Space.MD), dp(Space.MD), dp(Space.MD))
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES; isFocusable = true
         }
@@ -795,7 +811,7 @@ class MobileUi(val activity: Activity) {
     /** A compact action tile: icon on a tonal square, title, subtitle and an optional badge. */
     fun actionTile(icon: Icon, title: String, subtitle: String, badge: String? = null, tone: Tone = Tone.Primary, action: (() -> Unit)?): LinearLayout =
         column().apply {
-            val bg = shape(containerColor, Shape.XL - 8)
+            val bg = smoke(containerColor, Shape.XL - 8)
             background = if (action != null) ripple(bg, shape(Color.WHITE, Shape.XL - 8)) else bg
             setPadding(dp(Space.MD), dp(Space.MD), dp(Space.MD), dp(Space.MD))
             val top = row().apply { gravity = Gravity.TOP }
@@ -831,9 +847,9 @@ class MobileUi(val activity: Activity) {
     }
 
     private fun fieldBackground(error: Boolean) = StateListDrawable().apply {
-        val base = p.surfaceHighest
+        val base = p.surfaceLowest
         addState(intArrayOf(android.R.attr.state_focused), shape(base, Shape.MD, if (error) p.error else p.primary, 2f))
-        addState(intArrayOf(), shape(base, Shape.MD, if (error) p.error else null, 2f))
+        addState(intArrayOf(), shape(base, Shape.MD, if (error) p.error else p.outline, 1f))
     }
 
     /** A filled text field with a label above and supporting or error text below. */
@@ -1188,7 +1204,7 @@ class UiButton(ctx: Context, private val ui: MobileUi, private val large: Boolea
         minWidth = ui.dp(48); minimumWidth = minWidth
         gravity = Gravity.CENTER
         compoundDrawablePadding = ui.dp(8)
-        ui.pressScale(this, 0.96f)
+        ui.pressScale(this, 0.985f)
     }
 
     fun paint(kind: ButtonKind) {
@@ -1199,7 +1215,7 @@ class UiButton(ctx: Context, private val ui: MobileUi, private val large: Boolea
     fun paint(bg: Int, fg: Int, stroke: Int? = null) {
         this.fg = fg
         val inset = ui.dp(if (large) 4 else 4)
-        val radius = Shape.FULL
+        val radius = if (large) Shape.LG else Shape.MD
         val content = InsetDrawable(ui.shape(bg, radius, stroke), 0, inset, 0, inset)
         val mask = InsetDrawable(ui.shape(Color.WHITE, radius), 0, inset, 0, inset)
         background = RippleDrawable(ColorStateList.valueOf(ui.p.alpha(fg, 0.14f)), content, mask)
