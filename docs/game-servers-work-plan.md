@@ -6,9 +6,11 @@ Planning reference: the user's 19-page **Lodestone — Exhaustive Technical & Fe
 claims must be checked against source before implementation. The PDF is an input to the audit,
 not evidence that Homedroid already supports its contents.
 
-Current foundation: commit `c889f44`; implementation status is documented in
-[`game-servers.md`](game-servers.md). Section 1 is pushed as `fdcd048`; Section 2 is pushed as `47d9a75`; Section 3 adds scoped operation status and safe queued
-cancellation. Later sections remain scoped below as work proceeds. Launcher-derived features are to live inside Homedroid, not a separate launcher app.
+Current foundation: `c889f44`; completed coding sections: 1 (`fdcd048`), 2 (`47d9a75`),
+3 (`281164c`), 4 (`b4fedfa`), and 5 (see Git history for its checkpoint).
+Implementation status and remaining validation gates are in [`game-servers.md`](game-servers.md).
+Launcher-derived features belong inside Homedroid, not a separate launcher app. These sections
+are source/automated-validation checkpoints, not claims of physical-device verification.
 
 ## How the work is divided
 
@@ -511,6 +513,25 @@ old callbacks cannot reconcile a replacement service. Runtime side effects are n
 
 Validation: 604 Node, 84 focused JVM tests and standalone Kotlin compilation; no Android Service,
 phone screen-off/background behavior, real packages/Minecraft, resource metrics or APK validation.
+
+## Section 5 — per-instance overview/console navigation and safe drafts
+
+Area B's first functional navigation slice: validated bookmarkable instance/panel links, real
+read-only Overview plus existing Console, selected-phone isolation and missing-instance recovery.
+No placeholder panels or unrelated UI restyle. Same-instance polling must preserve console/settings
+input, and late fetch/submit responses must not modify another route's draft.
+
+Acceptance: open details for the chosen instance; navigate overview/console; reload a deep link;
+clear selection on phone change; retain same-instance drafts on polling; clear them on instance
+change; reject stale log/command completions; show a recovery state after selected-instance removal.
+
+Validation: final cumulative 610 Node, 85 focused JVM tests, all-production standalone Kotlin
+compile, updated 1440/390/360 + PT-BR browser flow and 94-check general browser smoke passed.
+Includes a 50-race concurrent operation admission/cancel test. Android/Gradle/lint/APK/device
+checks remain pending. User handoff: `docs/game-servers-test-batch-1.md`.
+
+Next candidate slice: provider/version and Java compatibility metadata (area C), scoped before
+coding; no automatic world-version downgrade or loader support is implied by the current batch.
 
 ## Per-section closeout and GitHub workflow
 

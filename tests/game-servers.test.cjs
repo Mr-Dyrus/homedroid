@@ -14,6 +14,8 @@ function load(overrides = {}) {
     registerPage: (...a) => pages.push(a),
     node: null,
     tab: 'game-servers',
+    location: {hash: '#game-servers'},
+    history: {replaceState() {}},
     t: (s) => s,
     hostFor: () => 'phone.test',
     esc: (s) =>
@@ -273,4 +275,77 @@ test('game lifecycle jobs are bound to their admitting service and stale release
   assert.match(backend, /ServerService.gameSession\(\) === owner/);
   assert.match(service, /current !== service \|\| service.stopping/);
   assert.match(backend, /if \(began\) Jobs.finish/);
+});
+
+test('instance detail routes accept only generated IDs and known panels', () => {
+  const {context} = load();
+  const id = 'mc-' + 'a'.repeat(32);
+  context.hash = `#game-servers/${id}/console`;
+  assert.deepEqual(JSON.parse(JSON.stringify(vm.runInContext('gsRoute(hash)', context))), {id, panel: 'console'});
+  for (const hash of ['#other/' + id, '#game-servers/../console', '#game-servers/%2fetc%2fpasswd', '#game-servers/%zz', '#game-servers/mc-a']) {
+    context.hash = hash; assert.equal(vm.runInContext('gsRoute(hash).id', context), '');
+  }
+  context.hash = `#game-servers/${id}/unknown`;
+  assert.equal(vm.runInContext('gsRoute(hash).panel', context), 'overview');
+});
+test('details and console actions create reloadable links without changing the selected phone', () => {
+  const {context, actions} = load(); const id = 'mc-' + 'b'.repeat(32);
+  actions.gsDetails({dataset: {id}}); assert.equal(context.location.hash, `#game-servers/${id}/overview`);
+  actions.gsSelect({dataset: {id}}); assert.equal(context.location.hash, `#game-servers/${id}/console`);
+  assert.equal(context.node, null);
+  actions.gsDetails({dataset: {id: '../bad'}}); assert.equal(context.location.hash, `#game-servers/${id}/console`);
+});
+test('read-only overview escapes instance values and uses actual settings rather than defaults', () => {
+  const {context} = load();
+  context.i = {id: 'mc-a', port: 25567, software: '<unsafe>', java: 17, memoryMb: 768, autoStart: true, restartOnCrash: false, acceptEula: true, hasJar: true, javaReady: false};
+  const output = vm.runInContext("gsOverview(i, 'phone.test')", context);
+  assert.match(output, /phone.test:25567/); assert.match(output, /768/); assert.match(output, /&lt;unsafe/);
+  assert.doesNotMatch(output, /<unsafe>/); assert.match(output, /Start with Homedroid/); assert.match(output, /Yes/); assert.match(output, /No/);
+});
+function detailFixture(apiOverride) {
+  const elements = new Map();
+  const element = s => {
+    if (!elements.has(s)) elements.set(s, {value: '', textContent: '', innerHTML: '', addEventListener() {}, classList: {toggle() {}}, setAttribute() {}});
+    return elements.get(s);
+  };
+  const a = {id: 'mc-' + 'a'.repeat(32), name: 'A', state: 'running', readiness: 'ready', canEdit: false};
+  const b = {...a, id: 'mc-' + 'b'.repeat(32), name: 'B'};
+  const calls = [], location = {hash: `#game-servers/${a.id}/console`};
+  const fixture = load({$: element, location, history: {replaceState: (_a, _b, value) => { location.hash = value; }},
+    setHTML: (e, value) => { e.innerHTML = value; }, refresh() {}, toast() {},
+    api: async route => { calls.push(route); return apiOverride ? apiOverride(route, [a,b]) : route === 'game-servers' ? {instances: [a,b]} : {lines: []}; }});
+  return {...fixture, a, b, element, calls};
+}
+test('polling preserves a console draft but switching instance or phone clears selection safely', async () => {
+  const f = detailFixture();
+  await vm.runInContext('renderGameServers()', f.context);
+  f.element('#gsCommand').value = 'say unsent';
+  await vm.runInContext('renderGameServers()', f.context);
+  assert.equal(f.element('#gsCommand').value, 'say unsent');
+  f.context.location.hash = `#game-servers/${f.b.id}/overview`;
+  await vm.runInContext('renderGameServers()', f.context);
+  assert.equal(f.element('#gsCommand').value, ''); assert.equal(f.element('#gsDetailName').textContent, 'B');
+  assert.equal(f.calls.includes(`game-servers/${f.b.id}/console`), false);
+  f.context.node = 'another-phone'; await vm.runInContext('renderGameServers()', f.context);
+  assert.equal(f.context.location.hash, '#game-servers'); assert.equal(vm.runInContext('gs.selected', f.context), '');
+});
+test('late console responses cannot update a different detail route', async () => {
+  let release;
+  const f = detailFixture((route, instances) => route === 'game-servers' ? {instances} : new Promise(resolve => { release = resolve; }));
+  const render = vm.runInContext('renderGameServers()', f.context);
+  await new Promise(resolve => setImmediate(resolve));
+  f.context.location.hash = `#game-servers/${f.b.id}/console`;
+  release({lines: ['private to A']}); await render;
+  assert.equal(f.element('#gsConsole').textContent, '');
+});
+
+test('late command completion cannot clear an identical new draft after navigation', async () => {
+  const f = detailFixture(); await vm.runInContext('renderGameServers()', f.context);
+  let complete;
+  f.context.api = async () => new Promise(resolve => { complete = resolve; });
+  const input = f.element('#gsCommand'); input.value = 'say same text';
+  const submitted = f.element('#gsCommandForm').onsubmit({preventDefault() {}});
+  f.context.location.hash = `#game-servers/${f.b.id}/console`;
+  complete({ok: true}); await submitted;
+  assert.equal(input.value, 'say same text');
 });

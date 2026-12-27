@@ -59,14 +59,27 @@ fs.mkdirSync(output, { recursive: true });
     await page.waitForFunction(() => document.querySelector('#gsList article .badge').dataset.readiness === 'ready');
     assert.equal(await card.locator('.badge').innerText(), 'Ready (server-reported)');
     assert.equal(await card.locator('[data-gs-jar]').isDisabled(), true);
-    await card.locator('[data-act=gsSelect]').click();
+    const instanceId = await card.locator('[data-act=gsSelect]').getAttribute('data-id');
+    await card.locator('[data-act=gsDetails]').click();
+    await page.locator('#gsOverview').waitFor({state: 'visible'});
+    assert.ok(page.url().endsWith(`#game-servers/${instanceId}/overview`));
+    assert.match(await page.locator('#gsOverview').innerText(), new RegExp(instanceId));
+    await page.locator('#gsConsoleTab').click();
     await page.locator('#gsConsoleBox').waitFor({ state: 'visible' });
+    await page.locator('#gsCommand').fill('unsent draft');
+    await page.evaluate(() => renderGameServers());
+    assert.equal(await page.locator('#gsCommand').inputValue(), 'unsent draft');
+    await page.reload();
+    await page.locator('#gsConsoleBox').waitFor({state: 'visible'});
+    assert.ok(page.url().endsWith(`#game-servers/${instanceId}/console`));
+    assert.equal(await page.locator('#gsConsoleName').innerText(), 'Survival <test>');
     await page.locator('#gsCommand').fill('say hello from browser');
     await page.locator('#gsSend').click();
     await page.waitForFunction(() => document.querySelector('#gsConsole').textContent.includes('hello from browser'));
     for (const width of [1440, 390, 360]) {
       await page.setViewportSize({ width, height: 1000 });
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `overflow ${width}`);
+      await page.evaluate(() => { document.activeElement?.blur(); window.scrollTo(0, 0); });
       if (width !== 360)
         await page.screenshot({ path: path.join(output, `game-servers-${width}.png`), fullPage: true });
     }
@@ -78,12 +91,18 @@ fs.mkdirSync(output, { recursive: true });
     assert.equal(await card.locator('[data-gs-jar]').isEnabled(), true);
     await card.locator('[data-act=gsEdit]').click();
     await page.locator('#modalForm [name=memoryMb]').fill('2048');
+    await page.evaluate(() => renderGameServers());
+    assert.equal(await page.locator('#modalForm [name=memoryMb]').inputValue(), '2048');
     await page.locator('#modalForm button[type=submit]').click();
     await page.locator('#modal').waitFor({ state: 'hidden' });
     await page.waitForFunction(() => document.querySelector('#gsList article').textContent.includes('2048 MB'));
     await card.locator('[data-act=gsRemove]').click();
     await page.locator('#modalForm button[value=ok]').click();
     await page.waitForFunction(() => document.querySelectorAll('#gsList article').length === 1);
+    await page.locator('#gsMissing').waitFor({state: 'visible'});
+    assert.equal(await page.locator('#gsConsoleBox').isHidden(), true);
+    await page.locator('#gsMissing a').click();
+    await page.locator('#gsMissing').waitFor({state: 'hidden'});
     await page.evaluate(() => {
       localStorage.setItem('hd.lang', 'pt-BR');
     });
@@ -92,7 +111,7 @@ fs.mkdirSync(output, { recursive: true });
     assert.match(await page.locator('[data-view=game-servers] h1').innerText(), /Servidores de jogos/);
     assert.deepEqual(issues, []);
     console.log(
-      'PASS: create two instances, install runtime, upload jar, start, server-reported readiness, console, widths 1440/390/360, clean console exit unlocks settings/jar, edit, remove, PT-BR; zero page errors.',
+      'PASS: create two instances, install runtime, upload jar, start, server-reported readiness, console, widths 1440/390/360, clean console exit unlocks settings/jar, details/deep-link reload/draft isolation, edit form survives polling, remove recovery, PT-BR; zero page errors.',
     );
   } finally {
     await browser.close();

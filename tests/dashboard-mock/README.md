@@ -44,5 +44,6 @@ Scoped lifecycle/runtime operations include bounded last results and queued canc
 `POST /api/game-servers/operations/<id>/cancel`; cancelled callbacks acknowledge without work.
 The page explicitly labels its current
 milestone limitations. `game-servers-check.cjs` is an optional Playwright workflow against a
-**fresh** mock; it creates/removes synthetic instances. Real ZIP validation and process/world-save
+**fresh** mock; it creates/removes synthetic instances, reloads instance/panel deep links, checks
+console/settings input preservation while polling and missing-instance recovery. Real ZIP validation and process/world-save
 behavior are covered separately by JVM tests, not by this mock. See `docs/game-servers.md`.

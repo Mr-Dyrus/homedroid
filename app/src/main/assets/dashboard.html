@@ -1845,6 +1845,9 @@ html:is([data-skin="oled"], [data-skin^="contrast-"]) { --rim: transparent; }
       <div class="notice info" style="margin-bottom:16px">First milestone: Paper and Vanilla with uploaded server jars. Automatic downloads, other loaders, backups and Lodestone feature parity are still in development.</div>
       <div id="gsPending" class="hint" role="status"></div><div id="gsOperation" role="status"></div>
       <div class="grid" id="gsList"></div>
+      <div id="gsMissing" class="notice warn hidden" role="alert"><span>This server is no longer available on the selected phone.</span> <a href="#game-servers">Back to servers</a></div>
+      <div class="card pad stack hidden" id="gsDetails" style="margin-top:16px"><div class="row wrap"><h2 class="grow" id="gsDetailName" translate="no" style="overflow-wrap:anywhere"></h2><a class="btn sm" href="#game-servers">Back to servers</a></div>
+        <div class="row wrap"><button id="gsOverviewTab" class="btn sm" data-act="gsTab" data-panel="overview">Overview</button><button id="gsConsoleTab" class="btn sm" data-act="gsTab" data-panel="console">Console</button></div><div id="gsOverview"></div></div>
       <div class="card pad stack hidden" id="gsConsoleBox" style="margin-top:16px"><h2>Server console</h2><b id="gsConsoleName" translate="no"></b>
         <pre id="gsConsole" translate="no" dir="ltr" style="max-height:360px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere"></pre>
         <form id="gsCommandForm" class="row wrap"><label class="field grow">Console command<input id="gsCommand" required maxlength="2048" autocomplete="off" spellcheck="false" translate="no"></label><button id="gsSend" class="btn" type="submit">Send</button></form></div>
@@ -2052,6 +2055,14 @@ html:is([data-skin="oled"], [data-skin^="contrast-"]) { --rim: transparent; }
 const DASH_LOCALES = ['pt-BR', 'ar', 'ru', 'de'];
 const DASH_ROWS = [
 // ---- rows begin
+  ["Operation completion does not mean the game is ready.", "A conclusão da operação não significa que o jogo está pronto.", "اكتمال العملية لا يعني أن اللعبة جاهزة.", "Завершение операции не означает готовность игры.", "Ein abgeschlossener Vorgang bedeutet nicht, dass das Spiel bereit ist."],
+  ["Server details", "Detalhes do servidor", "تفاصيل الخادم", "Сведения о сервере", "Serverdetails"],
+  ["Back to servers", "Voltar aos servidores", "العودة إلى الخوادم", "К списку серверов", "Zurück zu den Servern"],
+  ["Instance ID", "ID da instância", "معرّف المثيل", "ID экземпляра", "Instanz-ID"],
+  ["Join address", "Endereço de conexão", "عنوان الاتصال", "Адрес подключения", "Verbindungsadresse"],
+  ["Yes", "Sim", "نعم", "Да", "Ja"],
+  ["No", "Não", "لا", "Нет", "Nein"],
+  ["This server is no longer available on the selected phone.", "Este servidor não está mais disponível no celular selecionado.", "لم يعد هذا الخادم متاحًا على الهاتف المحدد.", "Этот сервер больше недоступен на выбранном телефоне.", "Dieser Server ist auf dem ausgewählten Handy nicht mehr verfügbar."],
   ["Only queued operations can be cancelled. Running operations must finish.", "Somente operações na fila podem ser canceladas. As operações em andamento devem terminar.", "يمكن إلغاء العمليات المنتظرة فقط. يجب انتظار انتهاء العمليات الجارية.", "Можно отменить только операции в очереди. Выполняющиеся операции должны завершиться.", "Nur eingereihte Vorgänge können abgebrochen werden. Laufende Vorgänge müssen beendet werden."],
   ["Operation queued", "Operação na fila", "العملية في قائمة الانتظار", "Операция в очереди", "Vorgang eingereiht"],
   ["Operation running", "Operação em andamento", "العملية قيد التنفيذ", "Операция выполняется", "Vorgang läuft"],
@@ -11741,7 +11752,7 @@ registerPage('backups', renderBackups, 4000);
 
 
 // ---- Game servers: native Minecraft instances (milestone 1) ----
-const gs = {instances: [], selected: '', target: undefined, pending: false, loading: false};
+const gs = {instances: [], selected: '', panel: 'overview', target: undefined, pending: false, loading: false};
 function gsValues(form) {
   const f = form.elements;
   return {name: f.name.value.trim(), software: f.software.value, port: Number(f.port.value), memoryMb: Number(f.memoryMb.value),
@@ -11762,8 +11773,28 @@ function gsOperation(op) {
   return `<div class="gs-operation stack" style="gap:6px;overflow-wrap:anywhere"><div class="hint">${esc(t(kinds[op.kind] || 'Server operation'))} · ${esc(t(states[op.state] || 'Server operation'))}${op.java ? ` · <span translate="no">Java ${esc(op.java)}</span>` : ''}</div>
     ${op.error ? `<div class="notice bad" translate="no">${esc(op.error)}</div>` : ''}
     ${op.cancellable && op.state === 'queued' ? `<button class="btn sm" data-act="gsCancel" data-operation="${esc(op.id)}">${esc(t('Cancel queued operation'))}</button>` : ''}
+    ${op.state === 'succeeded' && ['start', 'restart'].includes(op.kind) ? `<div class="hint">${esc(t('Operation completion does not mean the game is ready.'))}</div>` : ''}
     ${op.state === 'running' ? `<div class="hint">${esc(t('Only queued operations can be cancelled. Running operations must finish.'))}</div>` : ''}
     ${op.state === 'cancelling' ? `<div class="hint">${esc(t('Cancellation waits for the shared job queue to acknowledge it.'))}</div>` : ''}</div>`;
+}
+function gsRoute(hash) {
+  const parts = String(hash || '').replace(/^#/, '').split('/');
+  let id = ''; try { id = decodeURIComponent(parts[1] || ''); } catch (_) { }
+  return parts[0] === 'game-servers' && /^mc-[a-f0-9]{32}$/.test(id)
+    ? {id, panel: parts[2] === 'console' ? 'console' : 'overview'} : {id: '', panel: 'overview'};
+}
+function gsNavigate(id, panel = 'overview') {
+  if (!/^mc-[a-f0-9]{32}$/.test(id)) return;
+  const hash = `#game-servers/${id}/${panel === 'console' ? 'console' : 'overview'}`;
+  if (location.hash === hash) refresh(); else location.hash = hash;
+}
+function gsOverview(i, address) {
+  const yes = value => t(value ? 'Yes' : 'No');
+  const rows = [['Instance ID', i.id], ['Join address', `${address || hostFor()}:${i.port}`],
+    ['Server software', i.software], ['Java version', i.java], ['Memory limit (MB)', i.memoryMb],
+    ['Start with Homedroid', yes(i.autoStart)], ['Restart after a crash', yes(i.restartOnCrash)],
+    ['I accept the Minecraft EULA', yes(i.acceptEula)], ['Server jar', yes(i.hasJar)], ['Java installed', yes(i.javaReady)]];
+  return `<dl class="stack">${rows.map(([label, value]) => `<div><dt class="hint">${esc(t(label))}</dt><dd style="margin:0;overflow-wrap:anywhere" translate="no">${esc(value)}</dd></div>`).join('')}</dl>${gsOperation(i.operation)}`;
 }
 function gsCards(data) {
   const busy = !!data.pending;
@@ -11776,6 +11807,7 @@ function gsCards(data) {
       ${!i.acceptEula ? '<div class="hint">Accept the Minecraft EULA in server settings before starting.</div>' : ''}
       ${!i.hasJar ? '<div class="hint">Upload a runnable server jar to this instance.</div>' : ''}
       <div class="row wrap">${button('start', 'Start', !stopped || !i.acceptEula || !i.hasJar || !i.javaReady)}${button('stop', 'Stop', stopped)}${button('restart', 'Restart', stopped)}
+        <button class="btn sm" data-act="gsDetails" data-id="${esc(i.id)}">Server details</button>
         <button class="btn sm" data-act="gsSelect" data-id="${esc(i.id)}">Console</button>
         <button class="btn sm" data-act="gsEdit" data-id="${esc(i.id)}" ${!stopped || busy ? 'disabled' : ''}>Settings</button>
         <button class="btn sm" data-act="gsRuntime" data-id="${esc(i.id)}" ${i.javaReady || busy ? 'disabled' : ''}>${esc(t(i.javaReady ? 'Java installed' : 'Install Java'))}</button></div>
@@ -11789,18 +11821,32 @@ async function renderGameServers() {
   const target = node;
   const data = await api('game-servers');
   if (target !== node || tab !== 'game-servers') return;
-  if (gs.target !== target) { gs.selected = ''; gs.target = target; }
+  let route = gsRoute(location.hash);
+  const changedPhone = gs.target !== undefined && gs.target !== target;
+  if (changedPhone) { history.replaceState(null, '', '#game-servers'); route = {id: '', panel: 'overview'}; }
+  if (changedPhone || gs.selected !== route.id) $('#gsCommand').value = '';
+  gs.selected = route.id; gs.panel = route.panel; gs.target = target;
   gs.instances = data.instances; gs.pending = !!data.pending;
   setHTML($('#gsList'), gsCards(data));
   $('#gsPending').textContent = data.pending ? t('A game server operation is queued or running.') : '';
   setHTML($('#gsOperation'), gsOperation(data.operation));
   const selected = data.instances.find(i => i.id === gs.selected);
-  $('#gsConsoleBox').classList.toggle('hidden', !selected);
+  $('#gsMissing').classList.toggle('hidden', !route.id || !!selected);
+  $('#gsDetails').classList.toggle('hidden', !selected);
+  $('#gsConsoleBox').classList.toggle('hidden', !selected || gs.panel !== 'console');
   $('#gsCreate').disabled = gs.pending;
   if (selected) {
+    $('#gsDetailName').textContent = selected.name;
+    $('#gsOverviewTab').setAttribute('aria-pressed', String(gs.panel === 'overview'));
+    $('#gsConsoleTab').setAttribute('aria-pressed', String(gs.panel === 'console'));
+    $('#gsOverview').classList.toggle('hidden', gs.panel !== 'overview');
+    setHTML($('#gsOverview'), gsOverview(selected, data.address));
+  }
+  if (selected && gs.panel === 'console') {
     $('#gsConsoleName').textContent = selected.name;
+    const selectedPanel = gs.panel, selectedHash = location.hash;
     const logs = await api(`game-servers/${selected.id}/console`);
-    if (target !== node || tab !== 'game-servers' || gs.selected !== selected.id) return;
+    if (target !== node || tab !== 'game-servers' || gs.selected !== selected.id || gs.panel !== selectedPanel || location.hash !== selectedHash) return;
     $('#gsConsole').textContent = logs.lines.join('\n');
     $('#gsSend').disabled = selected.state !== 'running';
   }
@@ -11835,7 +11881,9 @@ async function gsEdit(id) {
 }
 Object.assign(ACT, {
   gsCreate: () => gsEdit(), gsEdit: b => gsEdit(b.dataset.id), gsClose: () => $('#modal').close(),
-  gsSelect(b) { gs.selected = b.dataset.id; refresh(); },
+  gsSelect(b) { gsNavigate(b.dataset.id, 'console'); },
+  gsDetails(b) { gsNavigate(b.dataset.id); },
+  gsTab(b) { gsNavigate(gs.selected, b.dataset.panel); },
   async gsAction(b) {
     b.disabled = true;
     try { await api(`game-servers/${b.dataset.id}/${b.dataset.op}`, {method: 'POST'}); refresh(); }
@@ -11860,8 +11908,10 @@ Object.assign(ACT, {
   },
 });
 $('#gsCommandForm').onsubmit = async e => {
-  e.preventDefault(); const id = gs.selected, input = $('#gsCommand'), value = input.value;
-  try { await api(`game-servers/${id}/console`, {method: 'POST', body: {command: value}}); if (input.value === value) input.value = ''; refresh(); } catch (e) { toast(e.message, true); }
+  e.preventDefault(); const id = gs.selected, target = node, hash = location.hash, input = $('#gsCommand'), value = input.value;
+  if (!id || gs.panel !== 'console') return;
+  try { await api(`game-servers/${id}/console`, {method: 'POST', body: {command: value}}); if (target === node && gs.selected === id && location.hash === hash && input.value === value) input.value = ''; refresh(); }
+  catch (e) { if (target === node && gs.selected === id && location.hash === hash) toast(e.message, true); }
 };
 $('#gsList').addEventListener('change', async e => {
   const input = e.target, id = input.dataset.gsJar, file = input.files?.[0], target = node;

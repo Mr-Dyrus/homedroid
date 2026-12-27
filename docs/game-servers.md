@@ -284,3 +284,27 @@ Completed source checkpoint; pushed separately after Section 1 under the user’
   Kotlin compilation. New tests cover session reset/ownership/intent, stale queued recovery and
   retaining running work. No new API or mock Android-session endpoint was added; browser mocks
   do not simulate Android Service lifecycle. No Gradle/lint/APK/phone verification.
+
+### Section 5 checkpoint — instance details, links and draft isolation
+
+- Each card opens **Server details** with an actual read-only overview and a separate **Console**
+  panel. Only implemented panels are exposed; no placeholder Files/Backups/Players tabs.
+- Bookmark/reload routes: `#game-servers/<generated-instance-id>/overview` or `/console` on the
+  dashboard URL. IDs are strictly validated; unknown panels fall back to overview. Links apply
+  to the currently selected phone, not a cross-phone authorization or global instance locator.
+- Changing phones clears the detail selection/link. A removed/missing instance shows an explicit
+  recovery notice rather than silently choosing another server. Back-to-library links are provided.
+- Same-instance polling preserves an unsent console draft and an open settings form. Switching
+  instance/phone clears console input. Late console fetch/command completions cannot overwrite a
+  different route or clear its draft. The overview is read-only and consumes existing authenticated
+  instance metadata; no new backend route or separate launcher/UI framework was added.
+- Operation completion is explicitly distinguished from game readiness: start/restart success means
+  management/reconcile work completed. A later Java/Minecraft crash is shown by process state and
+  console, not retroactively converted into a management-operation failure.
+- Added a true concurrent claim-versus-cancel regression (50 races) to operation tests. New UI copy
+  is in all five web catalogues; new instance names/IDs/addresses remain escaped and untranslated.
+- Final first-five-section validation: **610 Node tests**, **85 focused JVM tests**, all-production
+  standalone Kotlin compile, feature browser flow at 1440/390/360 plus PT-BR (details, bookmark
+  reload, draft preservation, settings-poll preservation, missing-instance recovery), and **94**
+  general browser smoke checks passed. Mobile screenshot reviewed. No Gradle/lint/APK/phone claim.
+- Manual device handoff: [first-five-section test checklist](game-servers-test-batch-1.md).

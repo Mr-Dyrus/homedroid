@@ -59,6 +59,24 @@ class GameOperationsCoreTest {
         assertEquals(GameOperationsCore.State.CANCELLED, t.latest(a)?.state)
         assertNull(t.latest(a)?.error)
     }
+    @Test fun concurrentClaimAndCancellationHaveExactlyOneWinner() {
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
+        try {
+            repeat(50) {
+                val t = GameOperationsCore.Tracker(); val op = t.enqueue(GameOperationsCore.Kind.START, a)
+                val gate = java.util.concurrent.CountDownLatch(1)
+                val claim = pool.submit<Boolean> { gate.await(); t.claim(op.id) }
+                val cancel = pool.submit<Boolean> { gate.await(); t.cancel(op.id) }
+                gate.countDown()
+                val claimed = claim.get(3, java.util.concurrent.TimeUnit.SECONDS)
+                val cancelled = cancel.get(3, java.util.concurrent.TimeUnit.SECONDS)
+                assertTrue(claimed xor cancelled)
+                if (claimed) t.finish(op.id)
+                assertNull(t.current())
+                assertEquals(if (claimed) GameOperationsCore.State.SUCCEEDED else GameOperationsCore.State.CANCELLED, t.latest(a)?.state)
+            }
+        } finally { pool.shutdownNow() }
+    }
     @Test fun validatesTargetsAndRuntimeVersions() {
         for (work in listOf<() -> Unit>(
             { GameOperationsCore.Tracker().enqueue(GameOperationsCore.Kind.START) },
