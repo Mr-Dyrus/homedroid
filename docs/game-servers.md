@@ -309,11 +309,16 @@ Completed source checkpoint; pushed separately after Section 1 under the user’
   general browser smoke checks passed. Mobile screenshot reviewed. No Gradle/lint/APK/phone claim.
 - Manual device handoff: [first-five-section test checklist](game-servers-test-batch-1.md).
 
-## GitHub CI follow-up
+## GitHub CI diagnosis and correction
 
-Checkpoint pushes trigger the repository's existing Build workflow. APK assembly succeeded for
-Sections 3 and 4, but their separate Unit tests and lint checks failed. The combined log redirects
-to a host unavailable from this workspace, so the exact failure has not yet been diagnosed.
-A follow-up preserves JUnit/lint reports and emits concise failure annotations without disabling
-or relaxing either gate. Local test success and APK assembly are **not** a passing Gradle/CI result.
-The latest GitHub run must be inspected before calling this batch CI-verified or recommending an APK.
+The diagnostic run `52112344577` identified a stale assertion in
+`DirectLinksCoreTest.everyDashboardMenuHasAPath`: its expected navigation set omitted the new
+`game-servers` entry. The fixture is corrected and an explicit Game Servers direct-link/client-
+side detail-route regression is added. The exact-set assertion and all existing test/lint gates
+remain enabled. Historical failed runs remain historical; use the corrected commit's complete
+Build workflow result, not an older APK-only success, as the validation checkpoint.
+
+Automatic GitHub builds produce APK artifacts separately from the checks job. A successful APK
+assembly alone is not a test/lint pass or proof of Android/proot/Minecraft runtime behavior.
+Device checks in the handoff remain NOT RUN until tested on a phone. No later feature sections
+are being implemented while this CI/APK handoff is in progress.
