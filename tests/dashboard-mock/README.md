@@ -57,3 +57,14 @@ workspace, 1440/390/360, large text and Arabic RTL. Use a fresh mock for `game-s
 `game-catalog-check.cjs` may follow it. Production parsers/cache/bounded stream/activation are tested
 separately in `GameCatalogCoreTest`, `GameCatalogTest` and `GameInstallCoreTest`; device handoff is
 `docs/game-servers-test-batch-2.md` (all phone cases NOT RUN).
+
+Sections 11–12 extend catalog/setup to Fabric (synthetic loader/installer build pin and template /
+configured-jar provenance), plus `/api/game-servers/<id>/content` inventory, raw disabled upload and
+revision-pinned enable/disable/delete. The mock never reads a ZIP: a test content upload is an explicit
+`PK\x03\x04\n` marker followed by JSON metadata (`id`, `name`, `version`, `kind`, `environment`,
+`depends`). This only exercises UI/API flow. Production ZIP parsing and safeguards have independent
+`GameFabricCoreTest` / `GameContentCoreTest` JVM coverage. No mod/dependency/installer is executed.
+`game-content-check.cjs` optionally exercises Fabric setup and the content panel, stopped-state
+locks, reload/deep link, desktop/mobile/Arabic RTL. Run against a fresh mock or choose an unused
+port; override `MOCK_URL`, `PLAYWRIGHT_MODULE`, `CHROME_PATH`, `SMOKE_OUTPUT` as with other checks.
+Physical phone checks remain NOT RUN in `docs/game-servers-test-batch-3.md`.

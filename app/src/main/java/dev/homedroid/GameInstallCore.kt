@@ -62,12 +62,18 @@ object GameInstallCore {
         val meta = file(dir, "installed.json")
         check(!meta.exists() || meta.delete()) { "Cannot clear installed metadata" }
     }
-    fun activate(dir: File, temp: File, artifact: GameCatalogCore.Artifact) {
+    /** configuredSha256 is computed locally before acquiring the manager monitor, never from HTTP. */
+    fun activate(dir: File, temp: File, artifact: GameCatalogCore.Artifact, configuredSha256: String? = null) {
         // Revalidate: a symlink or unexpected world written during the transfer fails closed.
         firstInstall(dir)
         require(temp.parentFile?.canonicalFile == dir.canonicalFile && temporary.matches(temp.name) && !Files.isSymbolicLink(temp.toPath()))
         GameServersCore.checkJar(temp)
         val meta = artifact.json().put("schema", 1)
+        if (artifact.software == "fabric") {
+            val sha256 = configuredSha256 ?: GameFabricCore.sha256(temp)
+            require(Regex("[a-f0-9]{64}").matches(sha256)) { "Invalid configured Fabric jar revision" }
+            meta.put("recipe", "fabric-unattended-v1").put("jarSha256", sha256)
+        }
         val staging = File.createTempFile(".game-download-", ".part", dir)
         try {
             staging.outputStream().use { out -> out.write(meta.toString().toByteArray(Charsets.UTF_8)); out.fd.sync() }

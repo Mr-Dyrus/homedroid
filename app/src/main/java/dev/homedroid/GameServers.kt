@@ -18,18 +18,25 @@ class GameServers private constructor(private val ctx: Context) {
     private val alpine = Alpine(ctx, paths)
     private var session: GameSessionCore? = null
     private var pending: String? = null
+    private var fileTarget: String? = null
+    private val contentStores = LinkedHashMap<String, Pair<String, GameContentCore.Store>>()
+    private fun contentStore(i: GameServersCore.Instance): GameContentCore.Store {
+        GameContentCore.folder(i.software)
+        return contentStores[i.id]?.takeIf { it.first == i.software }?.second
+            ?: GameContentCore.Store(store.dir(i.id), i.software).also { contentStores[i.id] = i.software to it }
+    }
     private val operations = GameOperationsCore.Tracker()
     // Protect the old terminal daemon until the queued lifecycle job has reconciled its replacement.
     private var lifecycleTarget: String? = null
     private var pendingOperationId: String? = null
     /** A new Android foreground-service session starts only opted-in instances. */
     @Synchronized fun beginSession() {
-        val autostart = store.all().filter { it.autoStart }.map { it.id }.toSet()
+        val autostart = store.all().filter { it.autoStart && it.id != fileTarget }.map { it.id }.toSet()
         val state = session ?: GameSessionCore(autostart).also { session = it }
         state.begin(autostart, ServerService.supervisor)
         operations.abandonQueued("The previous Homedroid service session ended before this operation started")?.let(::releaseOperation)
     }
-    private fun intent(): GameSessionCore = session ?: GameSessionCore(store.all().filter { it.autoStart }.map { it.id }.toSet()).also { session = it }
+    private fun intent(): GameSessionCore = session ?: GameSessionCore(store.all().filter { it.autoStart && it.id != fileTarget }.map { it.id }.toSet()).also { session = it }
     /** Call only while holding this manager's monitor; never acquire Supervisor's monitor here. */
     private fun requested(): Set<String> {
         val owner = ServerService.supervisor
@@ -74,7 +81,7 @@ class GameServers private constructor(private val ctx: Context) {
     @Synchronized fun ports(): Set<Int> = store.all().map { it.port }.toSet()
     @Synchronized fun specs(): List<Spec> {
         val ids = requested()
-        return store.all().filter { it.id in ids && it.acceptEula && store.jar(it.id).isFile && javaReady(it.java) }.map { i ->
+        return store.all().filter { it.id != fileTarget && it.id in ids && it.acceptEula && store.jar(it.id).isFile && javaReady(it.java) }.map { i ->
             // The bind destination must exist even when Java was installed by a different module.
             val mount = File(alpine.root, "srv/game")
             check(mount.isDirectory || mount.mkdirs()) { "Cannot prepare the game server mount" }
@@ -92,6 +99,11 @@ class GameServers private constructor(private val ctx: Context) {
                         else GameCatalog.resolve(software, seg[2], r.query["refresh"] == "1").json())
                 } catch (e: Exception) { Response.error(502, e.message ?: "Server provider unavailable") }
             }
+            seg.size == 2 && seg[1] == "content" && r.method == "GET" -> {
+                val contents = synchronized(this) { contentStore(instance(seg[0])) }
+                Response.json(JSONObject().put("items", JSONArray(contents.list())))
+            }
+            seg.size == 2 && seg[1] == "content" && r.method in setOf("POST", "PUT") -> content(r, seg[0])
             seg.size == 2 && seg[1] == "install" && r.method == "POST" -> install(r, seg[0])
             seg.isEmpty() && r.method == "GET" -> synchronized(this) {
                 Response.json(JSONObject().put("schema", 1).put("address", Device.dashboardIpv4(ctx) ?: JSONObject.NULL).put("instances", JSONArray(store.all().map(::row)))
@@ -140,7 +152,7 @@ class GameServers private constructor(private val ctx: Context) {
                 available(); val i = instance(seg[0]); stopped(i)
                 require(r.query["confirm"] == i.id) { "Confirm the instance ID" }
                 // Retain files, including the world. Destructive deletion/import comes with the recovery milestone.
-                store.save(store.all().filterNot { it.id == i.id }); intent().stop(i.id); operations.forget(i.id)
+                store.save(store.all().filterNot { it.id == i.id }); intent().stop(i.id); operations.forget(i.id); contentStores.remove(i.id)
                 Response.ok()
             }
             seg.size == 2 && seg[1] == "jar" && r.method == "POST" -> upload(r, seg[0])
@@ -189,7 +201,7 @@ class GameServers private constructor(private val ctx: Context) {
 
     private fun install(r: Request, id: String): Response {
         val body = r.json(2048)
-        require(body.length() == 2 && body.opt("version") is String && body.opt("checksum") is String) { "Choose a Minecraft release and its checksum" }
+        require(body.length() in 2..3 && body.keys().asSequence().all { it in setOf("version", "checksum", "build") } && body.opt("version") is String && body.opt("checksum") is String) { "Choose a Minecraft release and its checksum" }
         val version = GameCatalogCore.version(body.getString("version"))
         val expected = body.getString("checksum")
         require(Regex("[a-f0-9]{40}|[a-f0-9]{64}").matches(expected)) { "Invalid release checksum" }
@@ -200,7 +212,7 @@ class GameServers private constructor(private val ctx: Context) {
             return queue(GameOperationsCore.Kind.INSTALL, "Install Minecraft server", lifecycleId = id) { owner ->
                 val current = synchronized(this) { instance(id).also { stopped(it) } }
                 val artifact = GameCatalog.resolve(current.software, version)
-                require(artifact.checksum == expected) { "Provider build changed; refresh and review the release before installing" }
+                require(artifact.checksum == expected && (current.software != "fabric" || body.opt("build") == artifact.build)) { "Provider build changed; refresh and review the release before installing" }
                 require(GameCatalogCore.compatible(current.java, artifact.javaMinimum)) { "Select Java ${artifact.java} or newer before installing this release" }
                 val dir = store.dir(id)
                 GameInstallCore.recover(dir)
@@ -217,14 +229,57 @@ class GameServers private constructor(private val ctx: Context) {
                         GameInstallCore.copyVerified(input, out, artifact) { bytes -> operations.progress(operationId, bytes, total) }
                         out.fd.sync()
                     } }
+                    if (artifact.software == "fabric") {
+                        val configured = File.createTempFile(".game-download-", ".part", dir)
+                        try {
+                            GameFabricCore.assemble(temp, configured, artifact.version, artifact.loader!!)
+                            Files.move(configured.toPath(), temp.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+                        } finally { configured.delete() }
+                    }
+                    val configuredSha256 = if (artifact.software == "fabric") GameFabricCore.sha256(temp) else null
                     synchronized(this) {
                         check(ServerService.gameSession() === owner) { "The Homedroid service session ended" }
                         stopped(instance(id))
-                        GameInstallCore.activate(dir, temp, artifact)
+                        GameInstallCore.activate(dir, temp, artifact, configuredSha256)
                     }
                     Jobs.line("Verified server installed. Install Java if needed, then start explicitly.")
                 } finally { connection.disconnect(); temp.delete() }
             }
+        }
+    }
+
+    /** Reserve mutations briefly, then stream/hash outside the status monitor. */
+    private fun content(r: Request, id: String): Response {
+        if (r.method == "POST" && r.length !in 1..GameContentCore.MAX_JAR) return Response.error(413, "Content jars must be between 1 byte and 64 MiB")
+        val body = if (r.method == "PUT") r.json(2048) else null
+        if (body != null) require(body.length() == 3 && body.opt("file") is String && body.opt("sha256") is String && body.opt("action") is String) { "Choose a content file, revision and action" }
+        val filename = if (body != null) body.getString("file") else r.query["name"] ?: throw IllegalArgumentException("Choose a content filename")
+        GameContentCore.name(filename)
+        val owner = ServerService.gameSession() ?: throw Conflict("Start Homedroid before managing game content")
+        val contents = synchronized(this) {
+            available(); val i = instance(id); stopped(i)
+            require(store.jar(id).isFile) { "Install the server before adding content" }
+            if (r.method == "POST" && paths.root.usableSpace < r.length + (128L shl 20)) return Response.error(507, "Not enough free space")
+            contentStore(i).also { pending = "Manage game content"; fileTarget = id }
+        }
+        var temp: File? = null
+        try {
+            if (body == null) {
+                GameContentCore.recoverStaging(store.dir(id))
+                temp = File.createTempFile(".content-", ".part", store.dir(id))
+                val complete = temp.outputStream().use { out -> val ok = r.bodyTo(out); out.fd.sync(); ok }
+                require(complete && temp.length() == r.length) { "The upload was cut off" }
+            }
+            val commit: (() -> Unit) -> Unit = { action -> synchronized(this) {
+                if (ServerService.gameSession() !== owner) throw Conflict("The Homedroid service session ended")
+                stopped(instance(id)); action()
+            } }
+            if (body == null) return Response.json(contents.upload(temp!!, filename, commit))
+            contents.mutate(filename, body.getString("sha256"), body.getString("action"), commit)
+            return Response.ok()
+        } finally {
+            temp?.delete()
+            synchronized(this) { pending = null; fileTarget = null }
         }
     }
 
@@ -263,10 +318,11 @@ class GameServers private constructor(private val ctx: Context) {
     }
     private fun upload(r: Request, id: String): Response {
         if (r.length !in 1..GameServersCore.MAX_JAR) return Response.error(413, "Server jars must be between 1 byte and 256 MB")
+        val owner = ServerService.gameSession() ?: throw Conflict("Start Homedroid before uploading game jars")
         val dir = synchronized(this) {
             available(); val i = instance(id); stopped(i)
             if (paths.root.usableSpace < r.length + (128L shl 20)) return Response.error(507, "Not enough free space")
-            pending = "Upload server jar"; store.dir(id)
+            pending = "Upload server jar"; fileTarget = id; store.dir(id)
         }
         var temp: File? = null
         try {
@@ -275,11 +331,13 @@ class GameServers private constructor(private val ctx: Context) {
             require(complete && temp.length() == r.length) { "The upload was cut off" }
             GameServersCore.checkJar(temp)
             synchronized(this) {
+                if (ServerService.gameSession() !== owner) throw Conflict("The Homedroid service session ended")
+                stopped(instance(id))
                 GameInstallCore.clearMetadata(dir) // Manual replacement has unknown version/provenance.
                 Files.move(temp.toPath(), store.jar(id).toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
             }
             return Response.ok()
-        } finally { temp?.delete(); synchronized(this) { pending = null } }
+        } finally { temp?.delete(); synchronized(this) { pending = null; fileTarget = null } }
     }
     companion object {
         @Volatile private var shared: GameServers? = null

@@ -21,7 +21,7 @@ upstream implementation. Do not silently change Homedroid's license.
 - Native Overview shortcut, dashboard Game Servers menu, `/game-servers` direct link and
   selected-cluster-phone API routing. The native shortcut opens the existing authenticated
   in-app control panel, not a new bespoke native instance editor.
-- Multiple named Paper/Vanilla instances, server-generated IDs, private independent directories,
+- Multiple named Paper/Vanilla/Fabric instances, server-generated IDs, private independent directories,
   explicit Java 17/21/25 and heap limit, game-port allocation, EULA consent (off by default).
 - Create, edit while stopped, and remove from the registry **without deleting world files**.
 - Per-instance bounded streamed upload of a runnable jar (256 MB), bounded ZIP manifest check,
@@ -53,10 +53,10 @@ upstream implementation. Do not silently change Homedroid's license.
 - Dashboard copy uses the existing EN/PT-BR/AR/RU/DE catalogue; native shortcut strings are in
   all ten Android catalogues. No unrelated visual redesign.
 
-### Current user flow (through Section 10)
+### Current user flow (through Sections 11–12)
 
 1. Start Homedroid and open **Game servers → Create Minecraft server**.
-2. Choose Paper or Vanilla. For automatic first installation, select **Download a verified release**,
+2. Choose Paper, Vanilla or Fabric. For automatic first installation, select **Download a verified release**,
    explicitly load releases and review the resolved stable build/Java requirement. For your own
    trusted runnable jar, leave **Upload a trusted jar later** selected; no provider is contacted.
 3. Set name, unused port (25566 is suggested), heap and native Java major. Leave memory for Android.
@@ -71,6 +71,10 @@ upstream implementation. Do not silently change Homedroid's license.
 6. Open details/console and join the LAN address with a matching Minecraft Java Edition client.
    **Ready (server-reported)** is not proof of joins/network/plugin health; a live Java process alone
    is not ready. Stop before editing. No automatic world upgrades/downgrades or backup/restore yet.
+
+7. For Paper/Fabric, open **Content** in the instance workspace. Upload only trusted compatible
+   server jars. New files end in `.jar.disabled`; inspect declared metadata/dependencies, then enable
+   explicitly while stopped. Disable/remove while stopped; removal keeps configuration/data.
 
 Registry: `<filesDir>/game-servers/instances.json`, schema 1. Per-instance data:
 `<filesDir>/game-servers/mc-<32 hex digits>/`. Shared runtime binaries remain in the existing
@@ -98,16 +102,19 @@ the existing cluster proxy. Mutations retain the dashboard's same-origin/CSRF de
 | `PUT /<id>` | Patch stopped instance settings; reject unknown keys, invalid types and duplicate/reserved ports |
 | `DELETE /<id>?confirm=<id>` | Remove stopped instance's registration, retain data |
 | `POST /runtime` | Queue Java installation, body `{ "java": 17 | 21 | 25 }` |
-| `GET /catalog/{paper,vanilla}` | Explicit cached release list; `?refresh=1` forces refresh; provider errors return 502 |
-| `GET /catalog/{paper,vanilla}/<version>` | Resolve newest stable Paper build or exact Vanilla release, declared Java and verified source metadata |
-| `POST /<id>/install` | Queue empty-instance installation, body `{ "version": "1.21.4", "checksum": "<reviewed provider digest>" }`; actual bytes in scoped operation |
+| `GET /catalog/{paper,vanilla,fabric}` | Explicit cached release list; `?refresh=1` forces refresh; provider errors return 502 |
+| `GET /catalog/{paper,vanilla,fabric}/<version>` | Resolve newest stable Paper build, exact Vanilla release, or stable Fabric recipe and declared Java |
+| `POST /<id>/install` | Queue empty-instance installation, body `{ "version": "1.21.4", "checksum": "<reviewed provider digest>" }`; Fabric also requires `"build":"<loader>/<installer>"`; actual bytes in scoped operation |
+| `GET /<id>/content` | Explicit bounded plugin/mod inventory and declared metadata; not part of periodic status |
+| `POST /<id>/content?name=<simple.jar>` | Raw trusted Paper plugin/Fabric mod, <=64 MiB, disabled on upload; installed stopped instance only |
+| `PUT /<id>/content` | `{ "file": "Example.jar.disabled", "sha256": "<inventory revision>", "action": "enable" }`; actions `enable`, `disable`, `delete`; stopped instance only |
 | `POST /<id>/jar` | Raw, bounded runnable-jar upload; stopped instances only |
 | `POST /<id>/{start,stop,restart}` | Queue independent lifecycle job; returns an attributed operation ID; follow `pending` and operation results |
 | `POST /operations/<operation-id>/cancel` | Request cancellation only while queued; 409 for running, completed, unknown or already-cancelling jobs |
 | `GET /<id>/console` | Last 200 lines from that instance |
 | `POST /<id>/console` | Queue one game-console line, body `{ "command": "list" }` |
 
-Creation settings: `name`, `software` (`paper`/`vanilla`), `port`, `memoryMb`, `java`,
+Creation settings: `name`, `software` (`paper`/`vanilla`/`fabric`), `port`, `memoryMb`, `java`,
 `acceptEula`, `autoStart`, `restartOnCrash`. IDs are assigned by the server. No arbitrary shell
 command, host path, external download URL or JVM argument input is accepted here.
 
@@ -358,4 +365,57 @@ Implemented scopes and exclusions are recorded in
   phone ABI/lifecycle/resources, real client joins and world persistence remain **NOT RUN**.
 - New handoff: [Sections 6–10 device checklist](game-servers-test-batch-2.md). Fabric/Forge/NeoForge,
   content/files/players/history, backup/restore, updates/version switching, accounts/sharing and
-  Connect remain backlog. No Section 11, merge into main, PR or release is implied.
+  Connect remained backlog at that checkpoint. The later expanded authorization resumes unfinished
+  work; it does not authorize a main merge, PR or release.
+
+
+## Sections 11–12 checkpoint — Fabric and trusted manual content
+
+### Fabric installation and trust boundary
+
+Fabric is available in guided setup and the existing-instance first-install flow. The backend uses
+`meta.fabricmc.net/v2/versions/game`, `/loader/<game>` and `/installer` to choose stable components
+(loader >=0.12, installer >=0.8). Minecraft Java requirements still come from verified Vanilla
+metadata. Component versions are bounded numeric labels, not user-supplied URLs or arguments.
+
+It downloads the **server-classifier installer template** at
+`https://maven.fabricmc.net/net/fabricmc/fabric-installer/<installer>/fabric-installer-<installer>-server.jar`,
+requiring its `.sha256` sidecar. If unavailable/malformed, installation refuses to continue. Fabric
+Meta's generated server endpoint is deliberately not used: its source handler does not publish the
+expected digest needed for that different, dynamically configured artifact. Template source and
+behavior were checked against FabricMC/fabric-meta `ServerBootstrap` and FabricMC/fabric-installer
+`ServerLauncher`/`build.gradle` on their master branches; these are references, not vendored code.
+
+A bounded local ZIP rewrite injects `game-version` and `fabric-loader-version` into install.properties.
+No jar is executed by Homedroid's install operation. Metadata records the template checksum and
+loader/installer, `recipe: fabric-unattended-v1`, and `jarSha256` for the actual configured launcher.
+The install request pins both checksum **and** build because different game/loader choices can use
+the same template. Existing first-install/no-world-replacement and explicit EULA/start rules remain.
+
+**On first Start the Fabric launcher downloads Minecraft, loader and libraries.** Those downloads
+are performed by upstream Fabric, not by Homedroid's template-verification pipeline. The UI says so;
+no claim of fully pinned/verified transitive dependencies, offline startup, live provider availability
+or successful phone execution is made. Forge/NeoForge/Quilt and version switching are not implemented.
+
+### Content behavior and limits
+
+Paper stores plugins in `plugins/`, Fabric stores mods in `mods/` within that instance only. Up to
+128 simple-name `.jar[.disabled]` files, 64 MiB per jar, 1024 directory entries, 256 KiB per metadata
+entry, <=50,000 ZIP entries. No extraction or YAML object construction. Fabric schema 1 is inspected;
+client-only uploads/enable are refused. Paper top-level name/version scalars are a conservative
+subset of YAML (unusual YAML syntax can be rejected rather than evaluated). Declared Fabric
+dependencies are shown but **not solved**. No guarantee of Minecraft/loader/plugin compatibility.
+
+Uploaded executable code stays disabled until explicit enable. Enabling/removing needs the current
+SHA-256 revision and a stopped, unowned instance. File operations stream/hash outside the manager
+status monitor, reserve one game mutation and recheck service owner/stopped state immediately before
+commit. Session startup/specs exclude the file-mutation target. Enable/disable renames the jar;
+remove deletes only that jar, never configuration/world/data. The UI offers explicit refresh; normal
+status polling never inventories or hashes content. Inventory cache is a size/mtime optimization,
+not an authenticity guarantee; mutations hash again. proot remains **not a security sandbox**.
+
+Modrinth/browsing, dependency installation, content updates, modpack/resource-pack support,
+content history/images and client-side mod execution remain unfinished roadmap work. No skin/cape
+or launcher/account feature is claimed by this checkpoint.
+
+Validation and remaining phone/provider gates: [Sections 11–12 handoff](game-servers-test-batch-3.md).

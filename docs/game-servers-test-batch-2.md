@@ -1,8 +1,8 @@
 # Game Servers — Sections 6–10: device test handoff
 
 **Device status: NOT RUN.** Source/automated checks are not real Android/proot/Minecraft validation.
-The user removed the 30-minute rule and authorized this next five-section batch. Stop after
-Section 10 for review; do not interpret the checklist as authorization for subsequent features.
+Historical Sections 6–10 handoff. The user subsequently authorized all unfinished roadmap work;
+that changes implementation scope, not the NOT RUN status of these physical-device checks.
 
 ## Implemented batch
 

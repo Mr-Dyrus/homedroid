@@ -63,7 +63,7 @@ object GameServersCore {
         val name = text("name", "").trim()
         require(name.isNotEmpty() && name.length <= 80 && name.none { it.isISOControl() }) { "Use a server name of 1–80 characters without control characters" }
         val software = text("software", "paper")
-        require(software in setOf("paper", "vanilla")) { "This milestone supports runnable Paper and Vanilla server jars" }
+        require(software in GameCatalogCore.providers) { "Choose Paper, Vanilla or Fabric" }
         val port = number("port", 25565, 1024..65535)
         require(port !in reserved && others.none { it.id != id && it.port == port }) { "Port $port is reserved or assigned to another server" }
         val java = number("java", 21, 17..25)

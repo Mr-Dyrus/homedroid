@@ -60,14 +60,30 @@ internal class GameCatalogClient(private val bytes: (String) -> ByteArray, priva
     fun versions(software: String, force: Boolean = false): JSONObject {
         GameCatalogCore.provider(software)
         return cached(software, force) {
-            val versions = if (software == "paper") GameCatalogCore.paperVersions(text("${MinecraftCore.FILL_BASE}/projects/paper/versions"))
-                else GameCatalogCore.vanillaVersions(text(GameCatalogCore.MANIFEST)).map { it.id }
+            val versions = when (software) {
+                "paper" -> GameCatalogCore.paperVersions(text("${MinecraftCore.FILL_BASE}/projects/paper/versions"))
+                "fabric" -> GameFabricCore.games(text("${GameFabricCore.META}/game"))
+                else -> GameCatalogCore.vanillaVersions(text(GameCatalogCore.MANIFEST)).map { it.id }
+            }
             require(versions.size <= 5000) { "Too many provider versions" }
             JSONObject().put("software", software).put("versions", JSONArray(versions)).put("cacheSeconds", ttl / 1000)
         }
     }
     fun resolve(software: String, version: String, force: Boolean = false): GameCatalogCore.Artifact {
         GameCatalogCore.provider(software); GameCatalogCore.version(version)
+        if (software == "fabric") {
+            val doc = cached("fabric/$version", force) {
+                val vanilla = resolve("vanilla", version, force)
+                val loader = GameFabricCore.stable(text("${GameFabricCore.META}/loader/$version"), true, "0.12.0")
+                val installer = GameFabricCore.stable(text("${GameFabricCore.META}/installer"), false, "0.8.0")
+                val url = GameFabricCore.templateUrl(installer)
+                val checksum = GameFabricCore.checksum(text("$url.sha256"))
+                GameCatalogCore.Artifact("fabric", version, "$loader/$installer", vanilla.javaMinimum, vanilla.java,
+                    url, "SHA-256", checksum, null, loader, installer).json()
+            }
+            return GameCatalogCore.Artifact("fabric", version, doc.getString("build"), doc.getInt("javaMinimum"), doc.getInt("java"),
+                doc.getString("url"), "SHA-256", doc.getString("checksum"), null, doc.getString("loader"), doc.getString("installer"))
+        }
         // Paper's minimum and Vanilla's declared Java are authoritative, never guessed from version labels.
         if (software == "paper") {
             val doc = cached("paper/$version", force) {

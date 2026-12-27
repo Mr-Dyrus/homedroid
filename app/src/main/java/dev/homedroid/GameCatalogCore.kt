@@ -8,13 +8,14 @@ import java.net.URI
 object GameCatalogCore {
     const val MANIFEST = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
     const val MAX_JSON = 2 * 1024 * 1024
-    val providers = setOf("paper", "vanilla")
+    val providers = setOf("paper", "vanilla", "fabric")
     data class VanillaVersion(val id: String, val url: String, val sha1: String)
     data class Artifact(val software: String, val version: String, val build: String, val javaMinimum: Int,
-                        val java: Int, val url: String, val algorithm: String, val checksum: String, val size: Long?) {
+                        val java: Int, val url: String, val algorithm: String, val checksum: String, val size: Long?, val loader: String? = null, val installer: String? = null) {
         fun json() = JSONObject().put("software", software).put("version", version).put("build", build)
             .put("javaMinimum", javaMinimum).put("java", java).put("url", url).put("algorithm", algorithm)
             .put("checksum", checksum).put("size", size ?: JSONObject.NULL)
+            .put("loader", loader ?: JSONObject.NULL).put("installer", installer ?: JSONObject.NULL)
     }
     fun provider(value: String): String = value.also { require(it in providers) { "Unsupported server provider" } }
     fun version(value: String): String = value.also {

@@ -146,7 +146,7 @@ function mockGame() {
     state: 'stopped', requested: true, hasJar: true, acceptEula: true, autoStart: false, restartOnCrash: true };
   const p = { gameServers: { instances: [instance], java: new Set([21]), logs: { [id]: [] }, pending: null } };
   const jobs = [];
-  const call = (method, seg = [], body = {}, raw = null) => handle(p, method, seg, body, raw, new URLSearchParams(),
+  const call = (method, seg = [], body = {}, raw = null, query = {}) => handle(p, method, seg, body, raw, new URLSearchParams(query),
     (status, message) => { throw Object.assign(new Error(message), { status }); }, (fn) => jobs.push(fn));
   return { id, instance, call, jobs };
 }
@@ -368,7 +368,7 @@ test('setup has real steps, explicit provider loading, localized review and stal
   assert.match(source, /data-gs-step="0"/); assert.match(source, /data-gs-step="1"/); assert.match(source, /data-gs-step="2"/);
   assert.match(source, /target === node && dlg\.open/);
   assert.match(source, /request !== state\.request/);
-  assert.match(source, /body:\{version: state\.artifact\.version, checksum: state\.artifact\.checksum\}/);
+  assert.match(source, /body:\{version: state\.artifact\.version, checksum: state\.artifact\.checksum,/);
   assert.match(source, /created = await api\('game-servers'/);
   assert.doesNotMatch(source.slice(source.indexOf('function gsSetup'), source.indexOf('async function gsEdit')), /acceptEula.*checked = true/);
   assert.match(source, /data\.operation\?\.instanceId === route\.id/);
@@ -409,4 +409,75 @@ test('mock automatic installation refuses missing EULA and existing world data',
   assert.throws(() => f.call('POST', [f.id,'install'], body), /EULA/);
   f.instance.acceptEula = true; f.instance.hasWorld = true;
   assert.throws(() => f.call('POST', [f.id,'install'], body), /empty instance/);
+});
+
+test('Fabric mock installation pins loader/installer as well as template digest', () => {
+  for (const build of [undefined, '0.16.9/1.0.3', '0.16.10/1.0.3']) {
+    const f = mockGame(); f.instance.hasJar = false; f.instance.software = 'fabric';
+    const a = f.call('GET',['catalog','fabric','1.21.4']);
+    f.call('POST',[f.id,'install'],{version:a.version,checksum:a.checksum,...(build ? {build} : {})});
+    f.jobs.shift()();
+    const row = f.call('GET').instances[0];
+    assert.equal(row.hasJar, build === a.build);
+    assert.equal(row.requested,false);
+    if (row.hasJar) { assert.equal(row.installed.recipe,'fabric-unattended-v1'); assert.equal(row.installed.loader,'0.16.10'); }
+  }
+  const backend = fs.readFileSync('app/src/main/java/dev/homedroid/GameServers.kt','utf8');
+  assert.match(backend,/body\.opt\("build"\) == artifact\.build/);
+  assert.match(source, /state\.artifact\.software === 'fabric' \? \{build: state\.artifact\.build\}/);
+  assert.match(source, /dependencies are downloaded by Fabric on first start/);
+});
+test('content mock uploads disabled jars, isolates instances and pins mutations to revisions', () => {
+  const f = mockGame(); f.instance.software = 'fabric';
+  const raw = Buffer.from('PK\x03\x04\n' + JSON.stringify({id:'example',name:'Example',version:'1',kind:'fabric',environment:'server',depends:{minecraft:'1.21.4'}}));
+  const upload = () => f.call('POST',[f.id,'content'],{},raw,{name:'Example.jar'});
+  const row = upload(); assert.equal(row.enabled,false); assert.equal(row.file,'Example.jar.disabled');
+  assert.throws(upload,/already installed/);
+  assert.throws(()=>f.call('PUT',[f.id,'content'],{file:row.file,sha256:'0'.repeat(64),action:'enable'}),/changed/);
+  f.call('PUT',[f.id,'content'],{file:row.file,sha256:row.sha256,action:'enable'});
+  let list = f.call('GET',[f.id,'content']).items; assert.equal(list[0].enabled,true);
+  list[0].file = 'fake'; assert.equal(f.call('GET',[f.id,'content']).items[0].file,'Example.jar');
+  f.instance.state = 'running'; f.instance.requested = true;
+  assert.throws(()=>f.call('PUT',[f.id,'content'],{file:'Example.jar',sha256:row.sha256,action:'delete'}),/Stop/);
+  f.instance.state = 'stopped';
+  f.call('PUT',[f.id,'content'],{file:'Example.jar',sha256:row.sha256,action:'disable'});
+  f.call('PUT',[f.id,'content'],{file:row.file,sha256:row.sha256,action:'delete'});
+  assert.deepEqual(f.call('GET',[f.id,'content']).items,[]);
+  const second = f.call('POST',[],{name:'Second',software:'fabric',port:25567});
+  upload(); assert.deepEqual(f.call('GET',[second.id,'content']).items,[]);
+  f.instance.software = 'vanilla'; assert.throws(()=>f.call('GET',[f.id,'content']),/does not support/);
+});
+test('content UI escapes metadata, disables mutations on running servers and leaves dependencies as data', () => {
+  const {context,elements} = load({setHTML:(el,html)=>el.html=html});
+  vm.runInContext(`gs.selected='mc-a'; gs.panel='content'; gs.content={id:'mc-a',target:null,items:[{file:'Example.jar.disabled',sha256:'a'.repeat(64),enabled:false,metadata:{name:'<img onerror=bad()>',version:'<script>',depends:{minecraft:'<svg onload=bad()>'}}}]}; gsRenderContent({id:'mc-a',software:'fabric',hasJar:true,canEdit:false});`,context);
+  const markup = elements.get('#gsContentList').html;
+  assert.doesNotMatch(markup,/<img|<script|<svg/); assert.match(markup,/&lt;img/); assert.match(markup,/translate="no"/);
+  assert.match(markup,/data-op="enable"[^>]*disabled/); assert.match(markup,/data-op="delete"[^>]*disabled/);
+  assert.equal(elements.get('#gsContentUpload').disabled,true);
+  vm.runInContext(`gsRenderContent({id:'mc-a',software:'fabric',hasJar:true,canEdit:true});`,context);
+  assert.equal(elements.get('#gsContentUpload').disabled,false);
+  assert.doesNotMatch(elements.get('#gsContentList').html,/data-op="enable"[^>]*disabled/);
+});
+test('content data requests are explicit, cached away from status and late results cannot repaint another instance', async () => {
+  let resolve, requests=0;
+  const {context,elements} = load({setHTML:(el,html)=>el.html=html,api:()=>{ requests++; return new Promise(r=>{resolve=r;}); }});
+  vm.runInContext(`gs.selected='mc-a';gs.panel='content';location.hash='#game-servers/mc-a/content';gs.instances=[{id:'mc-a',software:'fabric',canEdit:true}];`,context);
+  const task = vm.runInContext('gsLoadContent()',context);
+  assert.equal(requests,1);
+  vm.runInContext(`gs.selected='mc-b';gs.content=null;location.hash='#game-servers/mc-b/content';`,context);
+  resolve({items:[{file:'must-not-render.jar'}]}); await task;
+  assert.doesNotMatch(elements.get('#gsContentList').html,/must-not-render/);
+  const backend = fs.readFileSync('app/src/main/java/dev/homedroid/GameServers.kt','utf8');
+  const status = backend.slice(backend.indexOf('seg.isEmpty() && r.method == "GET"'), backend.indexOf('seg.size == 3 && seg[0] == "operations"'));
+  assert.doesNotMatch(status,/contentStore|\.list\(|sha256|inspect/);
+  assert.match(backend,/fileTarget = id/); assert.match(backend,/it\.id != fileTarget/);
+  assert.match(backend,/contents\.mutate\(filename, body\.getString\("sha256"\), body\.getString\("action"\), commit\)/);
+});
+
+test('content action/state labels and game controls have explicit five-locale catalogue rows', () => {
+  const rows = html.slice(html.indexOf('const DASH_ROWS = ['), html.indexOf('// ---- End dashboard copy'));
+  for (const key of ['Enabled','Disabled','Enable','Disable','Console','Start','Stop']) {
+    assert.ok(rows.includes(JSON.stringify(key)+','),key);
+  }
+  assert.match(source, /<pre translate="no" dir="ltr"/);
 });

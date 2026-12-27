@@ -77,7 +77,7 @@ class GameCatalogCoreTest {
         for (minimum in listOf(-1, 0, 8, 16, 26, Int.MAX_VALUE)) rejects { GameCatalogCore.javaFor(minimum) }
         assertTrue(GameCatalogCore.compatible(25, 21)); assertFalse(GameCatalogCore.compatible(17, 21))
         assertFalse(GameCatalogCore.compatible(22, 21)); assertFalse(GameCatalogCore.compatible(25, 26))
-        rejects { GameCatalogCore.provider("fabric") }; rejects { GameCatalogCore.version("../latest") }
+        assertEquals("fabric", GameCatalogCore.provider("fabric")); rejects { GameCatalogCore.provider("forge") }; rejects { GameCatalogCore.version("../latest") }
         rejects { GameCatalogCore.version("1.21-pre1") }
     }
 }

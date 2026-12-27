@@ -1298,7 +1298,7 @@ html:is([data-skin="oled"], [data-skin^="contrast-"]) { --rim: transparent; }
 .gs-main { min-width: 0; }
 .gs-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 20px; margin: 10px 0; }
 .gs-facts > div { border-bottom: 1px solid var(--line); padding-bottom: 12px; min-width: 0; }
-#gsOverviewTab[aria-pressed="true"], #gsConsoleTab[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+#gsOverviewTab[aria-pressed="true"], #gsConsoleTab[aria-pressed="true"], #gsContentTab[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 #gsConsole { min-height: 220px; background: var(--bg); padding: 16px; border: 1px solid var(--line); border-radius: 10px; }
 .gs-steps { display: flex; flex-wrap: wrap; list-style: none; padding: 0; margin: 0; gap: 8px; counter-reset: step; }
 .gs-steps li { counter-increment: step; color: var(--muted); font-size: 13px; padding: 8px; border-bottom: 2px solid var(--line); }
@@ -1876,16 +1876,21 @@ html:is([data-skin="oled"], [data-skin^="contrast-"]) { --rim: transparent; }
     <section data-view="game-servers" class="hidden">
       <div class="page-head"><div class="grow"><h1>Game servers</h1><div class="sub">Independent Minecraft servers hosted on this phone.</div></div><button id="gsCreate" class="btn primary" data-act="gsCreate">Create Minecraft server</button></div>
       <div class="hint">Server-reported readiness does not verify network access or plugin health.</div>
-      <div class="hint gs-scope">Paper and Vanilla: verified first installation or trusted jar upload. Loaders, backups and version switching are not available yet.</div>
+      <div class="hint gs-scope">Paper, Vanilla and Fabric: first installation and manual content management. More loaders, backups and version switching are still in development.</div>
       <div id="gsPending" class="hint" role="status"></div><div id="gsOperation" role="status"></div>
       <div class="grid" id="gsList"></div>
       <div id="gsMissing" class="notice warn hidden" role="alert"><span>This server is no longer available on the selected phone.</span> <a href="#game-servers">Back to servers</a></div>
       <div id="gsWorkspace" class="gs-workspace hidden"><nav id="gsServerNav" class="gs-server-nav" aria-label="Server library"></nav><div class="gs-main">
       <div class="card pad stack hidden" id="gsDetails"><div class="row wrap"><h2 class="grow" id="gsDetailName" translate="no" style="overflow-wrap:anywhere"></h2><a class="btn sm" href="#game-servers">Back to servers</a></div>
-        <div class="row wrap"><button id="gsOverviewTab" class="btn sm" data-act="gsTab" data-panel="overview">Overview</button><button id="gsConsoleTab" class="btn sm" data-act="gsTab" data-panel="console">Console</button></div><div id="gsDetailControls" class="row wrap"></div><div id="gsOverview"></div></div>
+        <div class="row wrap"><button id="gsOverviewTab" class="btn sm" data-act="gsTab" data-panel="overview">Overview</button><button id="gsConsoleTab" class="btn sm" data-act="gsTab" data-panel="console">Console</button><button id="gsContentTab" class="btn sm" data-act="gsTab" data-panel="content">Content</button></div><div id="gsDetailControls" class="row wrap"></div><div id="gsOverview"></div></div>
       <div class="card pad stack hidden" id="gsConsoleBox" style="margin-top:16px"><h2>Server console</h2><b id="gsConsoleName" translate="no"></b>
         <pre id="gsConsole" translate="no" dir="ltr" style="max-height:360px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere"></pre>
         <form id="gsCommandForm" class="row wrap"><label class="field grow">Console command<input id="gsCommand" required maxlength="2048" autocomplete="off" spellcheck="false" translate="no"></label><button id="gsSend" class="btn" type="submit">Send</button></form></div>
+      <div id="gsContentBox" class="card pad stack hidden" style="margin-top:16px"><div class="row" style="flex-wrap:wrap"><h2 class="grow">Mods and plugins</h2><button class="btn sm" data-act="gsContentRefresh">Refresh content</button></div>
+        <div class="notice warn">Content jars execute code with Homedroid's access. Upload trusted server-compatible jars only. Dependencies and version constraints are not automatically resolved.</div>
+        <div class="hint">New uploads are disabled until you enable them explicitly. Stop the server before changing content. Removing a jar keeps its configuration and data.</div>
+        <label class="field">Upload mod or plugin<input id="gsContentUpload" type="file" accept=".jar,application/java-archive"></label><div id="gsContentStatus" role="status" class="hint"></div><div id="gsContentList" class="stack"></div>
+      </div>
       </div></div>
     </section>
 
@@ -2090,9 +2095,33 @@ html:is([data-skin="oled"], [data-skin^="contrast-"]) { --rim: transparent; }
  * <code>, <textarea>) is never translated. Per-feature tables (moduleConnectionCopy ...) keep working. */
 const DASH_LOCALES = ['pt-BR', 'ar', 'ru', 'de'];
 const DASH_ROWS = [
+  ["Enabled", "Ativado", "مفعّل", "Включено", "Aktiviert"],
+  ["Disabled", "Desativado", "معطّل", "Отключено", "Deaktiviert"],
+  ["Enable", "Ativar", "تفعيل", "Включить", "Aktivieren"],
+  ["Disable", "Desativar", "تعطيل", "Отключить", "Deaktivieren"],
+  ["Console", "Console", "وحدة التحكم", "Консоль", "Konsole"],
+  ["Start", "Iniciar", "بدء", "Запустить", "Starten"],
+  ["Stop", "Parar", "إيقاف", "Остановить", "Stoppen"],
+  ["The jar is executable code. Upload only trusted server-compatible content. It will be disabled until enabled explicitly.", "O jar é código executável. Envie apenas conteúdo confiável compatível com o servidor. Ele ficará desativado até ser ativado explicitamente.", "ملف jar تعليمات قابلة للتنفيذ. ارفع محتوى موثوقاً ومتوافقاً مع الخادم فقط. سيظل معطّلاً حتى تفعّله صراحةً.", "Jar содержит исполняемый код. Загружайте только доверенное содержимое для сервера. Оно будет отключено до явного включения.", "Die JAR enthält ausführbaren Code. Nur vertrauenswürdige, serverkompatible Inhalte hochladen. Sie bleiben bis zur ausdrücklichen Aktivierung deaktiviert."],
+  ["Choose a mod or plugin .jar up to 64 MiB.", "Escolha um .jar de mod ou plugin de até 64 MiB.", "اختر ملف تعديل أو إضافة .jar بحجم يصل إلى 64 MiB.", "Выберите .jar мода или плагина размером до 64 МиБ.", "Mod- oder Plugin-JAR bis 64 MiB wählen."],
+  ["Dependencies are not automatically resolved. Enable this trusted server-compatible jar?", "As dependências não são resolvidas automaticamente. Ativar este jar confiável compatível com o servidor?", "لا تُحلّ التبعيات تلقائياً. هل تريد تفعيل jar الموثوق والمتوافق مع الخادم؟", "Зависимости не разрешаются автоматически. Включить этот доверенный jar для сервера?", "Abhängigkeiten werden nicht automatisch aufgelöst. Diese vertrauenswürdige, serverkompatible JAR aktivieren?"],
+  ["Remove only this jar? Its configuration and data are kept.", "Remover somente este jar? Sua configuração e seus dados serão mantidos.", "إزالة ملف jar هذا فقط؟ ستُحفظ إعداداته وبياناته.", "Удалить только этот jar? Настройки и данные сохранятся.", "Nur diese JAR entfernen? Konfiguration und Daten bleiben erhalten."],
+  ["Enable content jar", "Ativar jar de conteúdo", "تفعيل jar المحتوى", "Включить JAR-файл", "Inhalts-JAR aktivieren"],
+  ["Remove content jar", "Remover jar de conteúdo", "إزالة jar المحتوى", "Удалить JAR-файл", "Inhalts-JAR entfernen"],
+  ["No mods or plugins installed.", "Nenhum mod ou plugin instalado.", "لا توجد تعديلات أو إضافات مثبّتة.", "Моды и плагины не установлены.", "Keine Mods oder Plugins installiert."],
+  ["Declared dependencies", "Dependências declaradas", "التبعيات المعلنة", "Заявленные зависимости", "Deklarierte Abhängigkeiten"],
+  ["Loading content…", "Carregando conteúdo…", "جارٍ تحميل المحتوى…", "Загрузка содержимого…", "Inhalte werden geladen…"],
+  ["This server software does not support mods or plugins.", "Este software de servidor não aceita mods nem plugins.", "لا يدعم برنامج الخادم هذا التعديلات أو الإضافات.", "Это серверное ПО не поддерживает моды или плагины.", "Diese Serversoftware unterstützt keine Mods oder Plugins."],
+  ["Upload mod or plugin", "Enviar mod ou plugin", "رفع تعديل أو إضافة", "Загрузить мод или плагин", "Mod oder Plugin hochladen"],
+  ["New uploads are disabled until you enable them explicitly. Stop the server before changing content. Removing a jar keeps its configuration and data.", "Novos envios ficam desativados até serem ativados explicitamente. Pare o servidor antes de alterar o conteúdo. Remover um jar mantém sua configuração e seus dados.", "تظل الملفات المرفوعة معطّلة حتى تفعّلها صراحةً. أوقف الخادم قبل تغيير المحتوى. إزالة jar تُبقي إعداداته وبياناته.", "Новые файлы отключены до явного включения. Перед изменениями остановите сервер. При удалении jar его настройки и данные сохраняются.", "Neue Uploads bleiben bis zur ausdrücklichen Aktivierung deaktiviert. Server vor Änderungen stoppen. Beim Entfernen einer JAR bleiben Konfiguration und Daten erhalten."],
+  ["Content jars execute code with Homedroid's access. Upload trusted server-compatible jars only. Dependencies and version constraints are not automatically resolved.", "Arquivos jar de conteúdo executam código com o acesso do Homedroid. Envie apenas jars confiáveis compatíveis com o servidor. Dependências e restrições de versão não são resolvidas automaticamente.", "تنفّذ ملفات jar التعليمات بصلاحيات Homedroid. ارفع ملفات موثوقة ومتوافقة مع الخادم فقط. لا تُحلّ التبعيات وقيود الإصدارات تلقائياً.", "JAR-файлы выполняют код с правами Homedroid. Загружайте только доверенные файлы для сервера. Зависимости и ограничения версий не разрешаются автоматически.", "Inhalts-JARs führen Code mit Homedroids Zugriffsrechten aus. Nur vertrauenswürdige, serverkompatible Dateien hochladen. Abhängigkeiten und Versionsbedingungen werden nicht automatisch aufgelöst."],
+  ["Refresh content", "Atualizar conteúdo", "تحديث المحتوى", "Обновить содержимое", "Inhalte aktualisieren"],
+  ["Mods and plugins", "Mods e plugins", "التعديلات والإضافات", "Моды и плагины", "Mods und Plugins"],
+  ["Content", "Conteúdo", "المحتوى", "Содержимое", "Inhalte"],
+  ["Fabric uses a verified installer template. Its Minecraft and loader dependencies are downloaded by Fabric on first start.", "Fabric usa um modelo de instalador verificado. As dependências do Minecraft e do carregador são baixadas pelo Fabric na primeira inicialização.", "يستخدم Fabric قالب مثبّت موثّقاً. وينزّل Fabric تبعيات Minecraft والمحمّل عند التشغيل الأول.", "Fabric использует проверенный шаблон установщика. Minecraft и зависимости загрузчика скачиваются Fabric при первом запуске.", "Fabric nutzt eine geprüfte Installer-Vorlage. Minecraft und Loader-Abhängigkeiten werden beim ersten Start von Fabric heruntergeladen."],
   ["Installed release", "Versão instalada", "الإصدار المثبّت", "Установленный выпуск", "Installierte Version"],
   ["Minecraft release", "Versão do Minecraft", "إصدار Minecraft", "Выпуск Minecraft", "Minecraft-Version"],
-  ["Paper and Vanilla: verified first installation or trusted jar upload. Loaders, backups and version switching are not available yet.", "Paper e Vanilla: primeira instalação verificada ou envio de jar confiável. Carregadores, backups e troca de versão ainda não estão disponíveis.", "Paper وVanilla: تثبيت أول موثّق أو رفع jar موثوق. المحمّلات والنسخ الاحتياطي وتبديل الإصدارات غير متاحة بعد.", "Paper и Vanilla: проверенная первая установка или загрузка доверенного jar. Загрузчики, резервные копии и смена версий пока недоступны.", "Paper und Vanilla: geprüfte Erstinstallation oder vertrauenswürdiger JAR-Upload. Loader, Backups und Versionswechsel sind noch nicht verfügbar."],
+  ["Paper, Vanilla and Fabric: first installation and manual content management. More loaders, backups and version switching are still in development.", "Paper, Vanilla e Fabric: primeira instalação e gerenciamento manual de conteúdo. Mais carregadores, backups e troca de versão ainda estão em desenvolvimento.", "Paper وVanilla وFabric: تثبيت أول وإدارة يدوية للمحتوى. المحمّلات الأخرى والنسخ الاحتياطي وتبديل الإصدارات قيد التطوير.", "Paper, Vanilla и Fabric: первая установка и ручное управление содержимым. Другие загрузчики, резервные копии и смена версий ещё в разработке.", "Paper, Vanilla und Fabric: Erstinstallation und manuelle Inhaltsverwaltung. Weitere Loader, Backups und Versionswechsel sind noch in Entwicklung."],
   ["Server library", "Biblioteca de servidores", "مكتبة الخوادم", "Библиотека серверов", "Serverbibliothek"],
   ["Unknown — manually supplied jar or not installed", "Desconhecida — jar enviado manualmente ou não instalado", "غير معروف — jar مرفوع يدوياً أو غير مثبّت", "Неизвестно — jar загружен вручную или не установлен", "Unbekannt — manuelle JAR-Datei oder nicht installiert"],
   ["Install server", "Instalar servidor", "تثبيت الخادم", "Установить сервер", "Server installieren"],
@@ -2103,7 +2132,7 @@ const DASH_ROWS = [
   ["Resources", "Recursos", "الموارد", "Ресурсы", "Ressourcen"],
   ["Review", "Revisar", "مراجعة", "Проверка", "Überprüfen"],
   ["Choose server software", "Escolher software do servidor", "اختيار برنامج الخادم", "Выбор серверного ПО", "Serversoftware wählen"],
-  ["Paper supports plugins. Vanilla is the original Minecraft server.", "Paper aceita plugins. Vanilla é o servidor original do Minecraft.", "يدعم Paper الإضافات. Vanilla هو خادم Minecraft الأصلي.", "Paper поддерживает плагины. Vanilla — оригинальный сервер Minecraft.", "Paper unterstützt Plugins. Vanilla ist der ursprüngliche Minecraft-Server."],
+  ["Paper supports plugins, Fabric supports mods, and Vanilla is the original Minecraft server.", "Paper aceita plugins, Fabric aceita mods e Vanilla é o servidor original do Minecraft.", "يدعم Paper الإضافات وFabric التعديلات، وVanilla هو خادم Minecraft الأصلي.", "Paper поддерживает плагины, Fabric — моды, Vanilla — оригинальный сервер Minecraft.", "Paper unterstützt Plugins, Fabric Mods und Vanilla ist der ursprüngliche Minecraft-Server."],
   ["Installation source", "Origem da instalação", "مصدر التثبيت", "Источник установки", "Installationsquelle"],
   ["Upload a trusted jar later", "Enviar um jar confiável depois", "رفع jar موثوق لاحقاً", "Загрузить доверенный jar позже", "Vertrauenswürdige JAR-Datei später hochladen"],
   ["Download a verified release", "Baixar uma versão verificada", "تنزيل إصدار موثّق", "Скачать проверенный выпуск", "Geprüfte Version herunterladen"],
@@ -11816,7 +11845,7 @@ registerPage('backups', renderBackups, 4000);
 
 
 // ---- Game servers: native Minecraft instances (milestone 1) ----
-const gs = {instances: [], selected: '', panel: 'overview', target: undefined, pending: false, loading: false, setup: null};
+const gs = {instances: [], selected: '', panel: 'overview', target: undefined, pending: false, loading: false, setup: null, content: null};
 function gsValues(form) {
   const f = form.elements;
   return {name: f.name.value.trim(), software: f.software.value, port: Number(f.port.value), memoryMb: Number(f.memoryMb.value),
@@ -11847,11 +11876,11 @@ function gsRoute(hash) {
   const parts = String(hash || '').replace(/^#/, '').split('/');
   let id = ''; try { id = decodeURIComponent(parts[1] || ''); } catch (_) { }
   return parts[0] === 'game-servers' && /^mc-[a-f0-9]{32}$/.test(id)
-    ? {id, panel: parts[2] === 'console' ? 'console' : 'overview'} : {id: '', panel: 'overview'};
+    ? {id, panel: ['console', 'content'].includes(parts[2]) ? parts[2] : 'overview'} : {id: '', panel: 'overview'};
 }
 function gsNavigate(id, panel = 'overview') {
   if (!/^mc-[a-f0-9]{32}$/.test(id)) return;
-  const hash = `#game-servers/${id}/${panel === 'console' ? 'console' : 'overview'}`;
+  const hash = `#game-servers/${id}/${['console', 'content'].includes(panel) ? panel : 'overview'}`;
   if (location.hash === hash) refresh(); else location.hash = hash;
 }
 function gsOverview(i, address) {
@@ -11860,7 +11889,7 @@ function gsOverview(i, address) {
     ['Server software', i.software], ['Installed release', i.installed ? `${i.installed.version}${i.installed.build !== i.installed.version ? ' · ' + i.installed.build : ''}` : t('Unknown — manually supplied jar or not installed')], ['Java version', i.java], ['Memory limit (MB)', i.memoryMb],
     ['Start with Homedroid', yes(i.autoStart)], ['Restart after a crash', yes(i.restartOnCrash)],
     ['I accept the Minecraft EULA', yes(i.acceptEula)], ['Server jar', yes(i.hasJar)], ['Java installed', yes(i.javaReady)]];
-  return `<dl class="gs-facts">${rows.map(([label, value]) => `<div><dt class="hint">${esc(t(label))}</dt><dd style="margin:0;overflow-wrap:anywhere" translate="no">${esc(value)}</dd></div>`).join('')}</dl>${gsOperation(i.operation)}`;
+  return `<dl class="gs-facts">${rows.map(([label, value]) => `<div><dt class="hint">${esc(t(label))}</dt><dd style="margin:0;overflow-wrap:anywhere" translate="no">${esc(value)}</dd></div>`).join('')}</dl>${i.software === 'fabric' ? `<div class="notice warn" style="margin-top:12px">${esc(t('Fabric uses a verified installer template. Its Minecraft and loader dependencies are downloaded by Fabric on first start.'))}</div>` : ''}${i.installed?.recipe ? `<div class="hint" translate="no" style="overflow-wrap:anywhere">${esc(i.installed.recipe)} · SHA-256: ${esc(i.installed.jarSha256 || '')}</div>` : ''}${gsOperation(i.operation)}`;
 }
 function gsCards(data) {
   const busy = !!data.pending;
@@ -11892,7 +11921,7 @@ async function renderGameServers() {
   const changedPhone = gs.target !== undefined && gs.target !== target;
   if (changedPhone && gs.setup) $('#modal').close();
   if (changedPhone) { history.replaceState(null, '', '#game-servers'); route = {id: '', panel: 'overview'}; }
-  if (changedPhone || gs.selected !== route.id) $('#gsCommand').value = '';
+  if (changedPhone || gs.selected !== route.id) { $('#gsCommand').value = ''; gs.content = null; }
   gs.selected = route.id; gs.panel = route.panel; gs.target = target;
   gs.instances = data.instances; gs.pending = !!data.pending;
   setHTML($('#gsList'), gsCards(data));
@@ -11906,6 +11935,7 @@ async function renderGameServers() {
   setHTML($('#gsServerNav'), `<a class="btn sm" href="#game-servers">${esc(t('Server library'))}</a>` + data.instances.map(i => `<button class="gs-server-link" data-act="gsDetails" data-id="${esc(i.id)}" ${i.id === gs.selected ? 'aria-current="page"' : ''}><span translate="no">${esc(i.name)}</span><small>${esc(gsStatus(i))}</small></button>`).join(''));
   $('#gsConsoleBox').classList.toggle('hidden', !selected || gs.panel !== 'console');
   $('#gsCreate').disabled = gs.pending;
+  $('#gsContentBox').classList.toggle('hidden', !selected || gs.panel !== 'content');
   if (selected) {
     $('#gsDetailName').textContent = selected.name;
     const locked = selected.canEdit !== true || gs.pending;
@@ -11914,6 +11944,9 @@ async function renderGameServers() {
       `<button class="btn sm" data-act="gsEdit" data-id="${esc(selected.id)}" ${locked ? 'disabled' : ''}>${esc(t('Settings'))}</button><button class="btn sm" data-act="gsInstall" data-id="${esc(selected.id)}" ${locked || selected.hasJar ? 'disabled' : ''}>${esc(t('Install server'))}</button><button class="btn sm" data-act="gsRuntime" data-id="${esc(selected.id)}" ${selected.javaReady || gs.pending ? 'disabled' : ''}>${esc(t(selected.javaReady ? 'Java installed' : 'Install Java'))}</button>`);
     $('#gsOverviewTab').setAttribute('aria-pressed', String(gs.panel === 'overview'));
     $('#gsConsoleTab').setAttribute('aria-pressed', String(gs.panel === 'console'));
+    $('#gsContentTab').classList.toggle('hidden', !['paper', 'fabric'].includes(selected.software));
+    $('#gsContentTab').setAttribute('aria-pressed', String(gs.panel === 'content'));
+    if (gs.panel === 'content') gsRenderContent(selected);
     $('#gsOverview').classList.toggle('hidden', gs.panel !== 'overview');
     setHTML($('#gsOverview'), gsOverview(selected, data.address));
   }
@@ -11938,13 +11971,13 @@ function gsSetup(id) {
   form.innerHTML = `<div class="dlg-head"><h3 id="modalTitle">${esc(t(title))}</h3></div><div class="dlg-body stack">
     <ol class="gs-steps" aria-label="Setup steps"><li>${esc(t('Software'))}</li><li>${esc(t('Resources'))}</li><li>${esc(t('Review'))}</li></ol>
     <fieldset class="gs-setup-panel stack" data-gs-step="0"><legend>${esc(t('Choose server software'))}</legend>
-      <label class="field">${esc(t('Server software'))}<select name="software" ${old ? 'disabled' : ''}><option value="paper" translate="no">Paper</option><option value="vanilla" translate="no">Vanilla</option></select></label>
-      <div class="hint">${esc(t('Paper supports plugins. Vanilla is the original Minecraft server.'))}</div>
+      <label class="field">${esc(t('Server software'))}<select name="software" ${old ? 'disabled' : ''}><option value="paper" translate="no">Paper</option><option value="vanilla" translate="no">Vanilla</option><option value="fabric" translate="no">Fabric</option></select></label>
+      <div class="hint">${esc(t('Paper supports plugins, Fabric supports mods, and Vanilla is the original Minecraft server.'))}</div>
       <label class="field">${esc(t('Installation source'))}<select name="source"><option value="manual">${esc(t('Upload a trusted jar later'))}</option><option value="download">${esc(t('Download a verified release'))}</option></select></label>
       <div id="gsCatalogBox" class="stack hidden"><button class="btn" type="button" id="gsLoadReleases">${esc(t('Load or refresh releases'))}</button>
         <label class="field">${esc(t('Minecraft release'))}<select name="version" disabled translate="no"></select></label>
         <div class="hint" id="gsArtifact" translate="no"></div></div>
-      <div class="hint">${esc(t('Releases load only when requested. No snapshots or automatic world upgrades.'))}</div>
+      <div class="hint">${esc(t('Releases load only when requested. No snapshots or automatic world upgrades.'))}</div><div class="hint">${esc(t('Fabric uses a verified installer template. Its Minecraft and loader dependencies are downloaded by Fabric on first start.'))}</div>
     </fieldset>
     <fieldset class="gs-setup-panel stack hidden" data-gs-step="1"><legend>${esc(t('Configure resources'))}</legend>
       <label class="field">${esc(t('Name'))}<input name="name" required maxlength="80" translate="no"></label>
@@ -12031,7 +12064,7 @@ function gsSetup(id) {
       if (!old) created = await api('game-servers', {method: 'POST', body: gsValues(form)});
       if (!valid()) return;
       if (f.source.value === 'download') {
-        try { await api(`game-servers/${created.id}/install`, {method:'POST', body:{version: state.artifact.version, checksum: state.artifact.checksum}}); }
+        try { await api(`game-servers/${created.id}/install`, {method:'POST', body:{version: state.artifact.version, checksum: state.artifact.checksum, ...(state.artifact.software === 'fabric' ? {build: state.artifact.build} : {})}}); }
         catch (e) { if (valid()) toast(e.message, true); }
       }
       if (!valid()) return;
@@ -12049,7 +12082,7 @@ async function gsEdit(id) {
   const form = $('#modalForm'), dlg = $('#modal');
   form.innerHTML = `<div class="dlg-head"><h3 id="modalTitle">${esc(t(create ? 'Create Minecraft server' : 'Minecraft server settings'))}</h3></div><div class="dlg-body stack">
     <label class="field">Name<input name="name" required maxlength="80" value="${esc(i.name)}" translate="no"></label>
-    <label class="field">Server software<select name="software" ${old?.hasJar ? 'disabled' : ''}><option value="paper" ${i.software === 'paper' ? 'selected' : ''} translate="no">Paper</option><option value="vanilla" ${i.software === 'vanilla' ? 'selected' : ''} translate="no">Vanilla</option></select></label>
+    <label class="field">Server software<select name="software" ${old?.hasJar ? 'disabled' : ''}><option value="paper" ${i.software === 'paper' ? 'selected' : ''} translate="no">Paper</option><option value="vanilla" ${i.software === 'vanilla' ? 'selected' : ''} translate="no">Vanilla</option><option value="fabric" ${i.software === 'fabric' ? 'selected' : ''} translate="no">Fabric</option></select></label>
     <div class="two"><label class="field">Game port<input name="port" type="number" required min="1024" max="65535" value="${i.port}"></label><label class="field">Memory limit (MB)<input name="memoryMb" type="number" required min="256" max="16384" value="${i.memoryMb}"></label></div>
     <label class="field">Java version<select name="java">${[17, 21, 25].map(v => `<option value="${v}" ${v === i.java ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
     <label class="check"><input name="autoStart" type="checkbox" ${i.autoStart ? 'checked' : ''}><span>Start with Homedroid</span></label>
@@ -12120,6 +12153,76 @@ $('#gsList').addEventListener('change', async e => {
   } catch (e) { toast(e.message, true); }
   finally { gs.loading = false; input.disabled = false; input.value = ''; }
 });
+function gsContentCurrent(id, target, hash) {
+  return node === target && tab === 'game-servers' && gs.selected === id && gs.panel === 'content' && location.hash === hash;
+}
+function gsRenderContent(instance) {
+  if (!instance) return;
+  const supported = ['paper','fabric'].includes(instance.software);
+  $('#gsContentUpload').disabled = !supported || instance.canEdit !== true || gs.pending || !instance.hasJar || !!gs.content?.busy;
+  if (!supported) { $('#gsContentStatus').textContent = t('This server software does not support mods or plugins.'); setHTML($('#gsContentList'), ''); return; }
+  const state = gs.content;
+  if (!state || state.id !== instance.id || state.target !== node) { gsLoadContent(); return; }
+  $('#gsContentStatus').textContent = state.error || (state.loading ? t('Loading content…') : '');
+  const locked = instance.canEdit !== true || gs.pending || state.busy;
+  setHTML($('#gsContentList'), (state.items || []).map(item => {
+    const meta = item.metadata, disabled = locked || !item.sha256;
+    const action = (op, label) => `<button class="btn sm" data-act="gsContentAction" data-file="${esc(item.file)}" data-sha256="${esc(item.sha256 || '')}" data-op="${op}" ${disabled ? 'disabled' : ''}>${esc(t(label))}</button>`;
+    return `<article class="card pad stack"><div class="row" style="flex-wrap:wrap"><strong class="grow" translate="no" dir="auto" style="overflow-wrap:anywhere">${esc(meta?.name || item.file)}</strong><span class="badge plain">${esc(t(item.enabled ? 'Enabled' : 'Disabled'))}</span></div>
+      <div class="hint" translate="no" dir="ltr" style="overflow-wrap:anywhere">${esc(item.file)}${meta ? ' · ' + esc(meta.version) : ''}</div>
+      ${meta && Object.keys(meta.depends || {}).length ? `<div class="hint">${esc(t('Declared dependencies'))}</div><pre translate="no" dir="ltr" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow:auto">${esc(JSON.stringify(meta.depends, null, 2))}</pre>` : ''}
+      ${item.error ? `<div class="notice warn" translate="no">${esc(item.error)}</div>` : ''}
+      <div class="row" style="flex-wrap:wrap">${action(item.enabled ? 'disable' : 'enable', item.enabled ? 'Disable' : 'Enable')}${action('delete', 'Remove')}</div></article>`;
+  }).join('') || (state.loading ? '' : `<div class="hint">${esc(t('No mods or plugins installed.'))}</div>`));
+}
+async function gsLoadContent(force = false) {
+  if (gs.content?.busy) return;
+  const id = gs.selected, target = node, hash = location.hash;
+  if (!id || gs.panel !== 'content' || !['paper','fabric'].includes(gs.instances.find(i=>i.id === id)?.software)) return;
+  if (gs.content?.loading && !force && gs.content.id === id && gs.content.target === target) return;
+  const state = {id, target, items: gs.content?.id === id && gs.content?.target === target ? gs.content.items : [], loading:true, error:'', busy:false};
+  gs.content = state; gsRenderContent(gs.instances.find(i=>i.id === id));
+  try {
+    const result = await api(`game-servers/${id}/content`);
+    if (node !== target || gs.content !== state) return;
+    state.items = result.items;
+  } catch (e) { if (node === target && gs.content === state) state.error = e.message; }
+  finally { state.loading = false; if (gsContentCurrent(id,target,hash) && gs.content === state) gsRenderContent(gs.instances.find(i=>i.id === id)); }
+}
+Object.assign(ACT, {
+  gsContentRefresh: () => gsLoadContent(true),
+  async gsContentAction(button) {
+    const id = gs.selected, target = node, hash = location.hash, state = gs.content;
+    if (!state || state.busy) return;
+    const action = button.dataset.op;
+    if (action !== 'disable' && !await ask({title:t(action === 'delete' ? 'Remove content jar' : 'Enable content jar'),
+      text:t(action === 'delete' ? 'Remove only this jar? Its configuration and data are kept.' : 'Dependencies are not automatically resolved. Enable this trusted server-compatible jar?'),
+      confirm:t(action === 'delete' ? 'Remove' : 'Enable'), cancel:t('Cancel'), danger:action === 'delete'})) return;
+    if (!gsContentCurrent(id,target,hash) || gs.content !== state) return;
+    state.busy = true; gsRenderContent(gs.instances.find(i=>i.id === id));
+    try {
+      await api(`game-servers/${id}/content`, {method:'PUT',body:{file:button.dataset.file,sha256:button.dataset.sha256,action}});
+      if (gsContentCurrent(id,target,hash)) { state.busy = false; await gsLoadContent(true); }
+    } catch (e) { if (gsContentCurrent(id,target,hash)) toast(e.message,true); }
+    finally { state.busy = false; if (gsContentCurrent(id,target,hash)) { gsRenderContent(gs.instances.find(i=>i.id === id)); refresh(); } }
+  },
+});
+$('#gsContentUpload').onchange = async e => {
+  const input = e.target, file = input.files?.[0], id = gs.selected, target = node, hash = location.hash, state = gs.content;
+  if (!file || !id || state?.busy) return;
+  if (!/\.jar$/.test(file.name) || file.size <= 0 || file.size > 64 * 1024 * 1024) { toast(t('Choose a mod or plugin .jar up to 64 MiB.'),true); input.value = ''; return; }
+  if (!await ask({title:t('Upload mod or plugin'),text:t('The jar is executable code. Upload only trusted server-compatible content. It will be disabled until enabled explicitly.'),confirm:t('Upload'),cancel:t('Cancel')})) { input.value = ''; return; }
+  if (!gsContentCurrent(id,target,hash) || gs.content !== state) return;
+  state.busy = true; input.disabled = true;
+  try {
+    const response = await fetch(`${apiBase()}game-servers/${id}/content?name=${encodeURIComponent(file.name)}`, {method:'POST',body:file,credentials:'same-origin',headers:{'X-Homedroid-Request':'1','Content-Type':'application/octet-stream'}});
+    if (response.status === 401) showLogin();
+    const data = await response.json(); if (!response.ok) throw new Error(data.error || response.statusText);
+    if (gsContentCurrent(id,target,hash)) { state.busy = false; await gsLoadContent(true); }
+  } catch (e) { if (gsContentCurrent(id,target,hash)) toast(e.message,true); }
+  finally { state.busy = false; input.value = ''; if (gsContentCurrent(id,target,hash)) { gsRenderContent(gs.instances.find(i=>i.id === id)); refresh(); } }
+};
+
 registerPage('game-servers', renderGameServers, 3000);
 // ---- End game servers ----
 

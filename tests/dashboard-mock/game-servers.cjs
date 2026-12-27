@@ -22,7 +22,7 @@ function validate(body, id, state, fail) {
   if (typeof v.name !== 'string' || !v.name.trim() || v.name.trim().length > 80 || /[\x00-\x1f\x7f-\x9f]/.test(v.name))
     fail(400, 'Invalid server name');
   v.name = v.name.trim();
-  if (!['paper', 'vanilla'].includes(v.software)) fail(400, 'Unsupported server software');
+  if (!['paper', 'vanilla', 'fabric'].includes(v.software)) fail(400, 'Unsupported server software');
   for (const [k, min, max] of [
     ['port', 1024, 65535],
     ['memoryMb', 256, 16384],
@@ -37,8 +37,9 @@ function validate(body, id, state, fail) {
   return v;
 }
 function artifact(software, version = '1.21.4') {
-  return {software, version, build: software === 'paper' ? '123' : version, java: 21, javaMinimum: 21,
-    algorithm: software === 'paper' ? 'SHA-256' : 'SHA-1', checksum: 'a'.repeat(software === 'paper' ? 64 : 40), size: 100};
+  return {software, version, build: software === 'fabric' ? '0.16.10/1.0.3' : software === 'paper' ? '123' : version, java: 21, javaMinimum: 21,
+    ...(software === 'fabric' ? {loader:'0.16.10',installer:'1.0.3'} : {}),
+    algorithm: software !== 'vanilla' ? 'SHA-256' : 'SHA-1', checksum: 'a'.repeat(software !== 'vanilla' ? 64 : 40), size: 100};
 }
 function handle(p, method, seg, b, raw, query, fail, later) {
   const s = state(p),
@@ -78,7 +79,7 @@ function handle(p, method, seg, b, raw, query, fail, later) {
     return { queued: true, operation: {...op} };
   };
   if (seg[0] === 'catalog' && method === 'GET') {
-    if (!['paper', 'vanilla'].includes(seg[1])) fail(400, 'Unsupported server provider');
+    if (!['paper', 'vanilla', 'fabric'].includes(seg[1])) fail(400, 'Unsupported server provider');
     if (seg.length === 2) return {software: seg[1], versions: ['1.21.4', '1.20.6', '1.18.2'], cacheSeconds: 600};
     if (seg.length === 3 && ['1.21.4', '1.20.6', '1.18.2'].includes(seg[2])) return artifact(seg[1], seg[2]);
     fail(502, 'No supported release');
@@ -149,14 +150,45 @@ function handle(p, method, seg, b, raw, query, fail, later) {
     idle(); row(i); stopped(i);
     if (i.hasJar || i.hasWorld) fail(400, 'Automatic installation requires an empty instance');
     if (!i.acceptEula) fail(400, 'Accept the Minecraft EULA first');
-    if (!b || Object.keys(b).length !== 2 || !['1.21.4','1.20.6','1.18.2'].includes(b.version)) fail(400, 'Choose a release and checksum');
+    if (!b || Object.keys(b).length < 2 || Object.keys(b).length > 3 || Object.keys(b).some(k=>!['version','checksum','build'].includes(k)) || !['1.21.4','1.20.6','1.18.2'].includes(b.version)) fail(400, 'Choose a release and checksum');
     return queued('install Minecraft server', () => {
       const a = artifact(i.software, b.version);
-      if (a.checksum !== b.checksum) throw new Error('Provider build changed; refresh and review the release');
+      if (a.checksum !== b.checksum || i.software === 'fabric' && b.build !== a.build) throw new Error('Provider build changed; refresh and review the release');
       if (i.java < a.javaMinimum) throw new Error('Select compatible Java first');
       s.operation.bytes = 100; s.operation.total = 100;
-      i.installed = {schema: 1, ...a}; i.hasJar = true;
+      i.installed = {schema: 1, ...a, ...(i.software === 'fabric' ? {recipe:'fabric-unattended-v1',jarSha256:'b'.repeat(64)} : {})}; i.hasJar = true;
     }, i.id);
+  }
+  if (seg.length === 2 && seg[1] === 'content') {
+    if (!['paper','fabric'].includes(i.software)) fail(400, 'This server software does not support mods or plugins');
+    const items = i.content ||= [];
+    if (method === 'GET') return {items: structuredClone(items)};
+    idle(); row(i); stopped(i);
+    if (!i.hasJar) fail(400, 'Install the server before adding content');
+    const name = method === 'POST' ? query.get('name') : b.file;
+    if (typeof name !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._ +()\-]{0,110}\.jar(?:\.disabled)?$/.test(name) || name.includes('..')) fail(400, 'Use a simple .jar filename');
+    if (method === 'POST') {
+      // Explicit synthetic marker, NOT ZIP validation. Production ZIP/parser cases are JVM-tested.
+      if (!raw?.length || raw.length > 64*1024*1024 || !raw.subarray(0,4).equals(Buffer.from('PK\x03\x04'))) fail(400, 'Upload a content jar');
+      let metadata;
+      try { metadata = JSON.parse(raw.toString().substring(raw.indexOf(10)+1)); } catch (_) { fail(400,'Invalid synthetic content marker'); }
+      if (metadata.kind !== i.software || metadata.environment === 'client') fail(400,'Upload server-compatible content');
+      if (name.endsWith('.disabled') || items.length >= 128 || items.some(x=>x.file.replace(/\.disabled$/,'').toLowerCase() === name.toLowerCase() || x.metadata.id === metadata.id)) fail(400,'Content already installed or limit reached');
+      const item = {file:name+'.disabled',enabled:false,metadata,sha256:crypto.createHash('sha256').update(raw).digest('hex'),size:raw.length};
+      items.push(item); return structuredClone(item);
+    }
+    if (method === 'PUT') {
+      if (Object.keys(b).length !== 3 || !['enable','disable','delete'].includes(b.action)) fail(400,'Invalid content action');
+      const item = items.find(x=>x.file === name);
+      if (!item || item.sha256 !== b.sha256) fail(400,'Content changed; refresh before retrying');
+      if (b.action === 'delete') i.content = items.filter(x=>x !== item);
+      else {
+        const enable = b.action === 'enable';
+        if (item.enabled === enable) fail(400,'Content already has that state');
+        item.file = enable ? name.replace(/\.disabled$/,'') : name+'.disabled'; item.enabled = enable;
+      }
+      return {ok:true};
+    }
   }
   if (seg.length === 2 && seg[1] === 'jar' && method === 'POST') {
     idle();

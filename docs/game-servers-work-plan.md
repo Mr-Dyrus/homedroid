@@ -8,7 +8,9 @@ not evidence that Homedroid already supports its contents.
 
 Current foundation: `c889f44`; completed coding sections: 1 (`fdcd048`), 2 (`47d9a75`),
 3 (`281164c`), 4 (`b4fedfa`), and 5 (`22f898e`). The CI correction at `6cbde5e` passed
-GitHub tests/lint/APK in run `52113254580`. The user then authorized Sections 6–10 below.
+GitHub tests/lint/APK in run `52113254580`. Sections 6–10 shipped at `f6936dd` / `ac1639b`,
+with green Build `52120605590`. The latest authorization covers **all remaining checklist work**,
+including loaders, content and integrated client/account/skin/cape features, in validated checkpoints.
 Implementation status and remaining validation gates are in [`game-servers.md`](game-servers.md).
 Launcher-derived features belong inside Homedroid, not a separate launcher app. These sections
 are source/automated-validation checkpoints, not claims of physical-device verification.
@@ -18,7 +20,8 @@ are source/automated-validation checkpoints, not claims of physical-device verif
 - **Area** means a logical subject such as backups, UI, versions or permissions.
 - **Section** means a coherent, independently reviewable implementation slice. After Section 5,
   the user explicitly removed the 30-minute rule and authorized the next five sections (6–10).
-  Complete and validate those slices without a timer; do not continue to Section 11 automatically.
+  The later expanded authorization supersedes the stop-after-10 boundary: continue through
+  remaining work without a timer, keeping checkpoint scopes and incomplete/device gates explicit.
 - UI, API, validation and tests belong together where practical. We will not build all the UI
   first and leave its buttons disconnected until a later backend phase.
 - A section can finish a narrowly defined slice without completing its parent area. Its notes
@@ -613,7 +616,8 @@ five connected implementation slices; it does not mark all of areas B/C/D comple
   deterministic fixtures; browser installs are synthetic, not downloaded/executed jars.
 - GitHub checkpoint/build and physical testing are reported separately. Device checklist:
   [`game-servers-test-batch-2.md`](game-servers-test-batch-2.md). Every device case starts NOT RUN.
-- Stop after Section 10 for user review/testing. No Section 11, main merge, PR or release authorized.
+- Historical batch boundary: Sections 6–10 were handed off for review. The later authorization
+  resumes all unfinished areas. No main merge, PR or release is authorized.
 
 ## Per-section closeout and GitHub workflow
 
@@ -628,6 +632,62 @@ When a section is authorized for implementation:
 6. No merge, release, new branch or automatic deployment is implied by a push.
 
 The user has authorized ongoing implementation and checkpoint pushes on the working branch.
-The latest authorization covers Sections 6–10 without a 30-minute limit. Continue through that
-batch, then hand off for user review. Device testing is planned after each five-section batch;
-keep those checks pending until results are supplied. No main merge, PR or release is authorized.
+The latest authorization covers **all unfinished original checklist work**, without a timer or
+a five-section pause. Continue in coherent tested checkpoints; do not call the entire roadmap
+complete because a narrowly scoped section shipped. Physical-device checks remain pending until
+results exist. No main merge, PR, release, new branch or separate launcher is authorized.
+
+
+## Sections 11–12 — Fabric first install and manual content
+
+### Section 11 — Fabric unattended server recipe (area D)
+
+- Explicit stable game/loader/installer metadata; Java minimum comes from verified Vanilla metadata.
+- Pin both the Maven template SHA-256 and reviewed loader/installer build. Never invent a digest
+  for Fabric Meta's generated server jar: it is not the downloaded artifact used here.
+- Bounded local ZIP rewrite of the verified Maven server-classifier template; require expected main
+  class, reject signed/path-unsafe/duplicate/oversized entries, inject pinned install.properties.
+  No extraction, installer subprocess, or jar execution during Homedroid installation.
+- Record template provenance, recipe and configured-jar SHA-256 distinctly. Preserve first-install,
+  EULA, stopped-state, admission, service-owner and no-autostart guarantees.
+- **Verification boundary:** Fabric's first launch downloads Minecraft/loader/libraries itself.
+  Homedroid verifies the initial template, not that entire downstream dependency graph. Expose this
+  in setup and instance overview. Live Maven sidecar availability and Android startup are NOT RUN.
+- Forge/NeoForge/Quilt, snapshots, arbitrary loader selection and existing-world switching remain
+  unfinished; this is not a completed loader/version-management area.
+
+### Section 12 — manual trusted Paper plugins / Fabric mods (area F)
+
+- Real per-instance Content panel and authenticated GET/raw POST/revision-pinned PUT routes.
+- New uploads are disabled, explicit enable/disable/delete, stopped-instance changes only, retained
+  config/data; no network content install, automatic dependency/version resolver or modpack import.
+- 64 MiB/jar, 128 jars, 1024 directory entries, bounded ZIP metadata; simple filenames, no symlink
+  traversal, case-insensitive filename/ID collision checks on upload, client-only Fabric rejection.
+- Bounded cache by size/mtime for explicit content reads, not status polling or mutation authority.
+  Mutations independently rehash revisions and re-read duplicate identities; retry removes only
+  recognized interrupted content stages, never unrelated files/worlds. Heavy I/O stays outside the status monitor; short final
+  commits revalidate service ownership/stopped state. Admission blocks conflicting game work and
+  session autostart/spec generation excludes the file mutation target.
+- Paper reads only top-level name/version scalars; no YAML evaluation. Fabric schema 1 identifiers,
+  environment and declared dependencies are displayed as escaped data, not compatibility promises.
+- UI, mocks, pure-core/JVM/browser tests and EN/PT-BR/AR/RU/DE copy ship together. The HTTP mock uses
+  an explicit synthetic content marker, not real ZIP verification or a simulated Android sandbox.
+- Full content catalog/search/dependency solving, packs, updates, images/history and resource packs
+  remain unfinished. Executable jars have Homedroid's access; proot is not a security boundary.
+
+### Next dependent checkpoints
+
+Instance-scoped files/settings and stopped backup/restore with bounded, safe archive handling are
+next prerequisites for safe version/loader switching. Continue the A–N tracker, including monitoring,
+players/events, sharing/permissions/Connect/Friends and integrated Android client/accounts/skins/capes.
+Client execution still needs native rendering/runtime/auth/licensing research and real-device checks;
+no disconnected mock buttons, fabricated compatibility or separate launcher satisfy that requirement.
+
+
+### Sections 11–12 automated checkpoint evidence
+
+- Production standalone Kotlin compile; 123 focused JVM and 1,173 all-JVM tests passed.
+- 622 Node regressions passed. New content browser workflow plus both earlier Game Servers
+  workflows passed; general smoke: 94 checks, no issues. Screenshots reviewed at desktop/mobile/RTL.
+- Physical/live-provider checks remain NOT RUN. Actual GitHub Gradle/lint/APK outcome is separate
+  and reported with the checkpoint; no source-test count certifies phone execution.

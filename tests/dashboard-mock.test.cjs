@@ -1072,3 +1072,24 @@ test('game server mock exercises provision, lifecycle and bounded single-line co
   assert.equal((await f.request(`game-servers/${a.id}/console`)).status,404);
   assert.equal((await f.request('game-servers')).data.instances[0].id,b.id);
 });
+
+test('Fabric content HTTP flow is authenticated, revision-pinned and stopped-instance scoped', async t => {
+  const f = await fixture(t);
+  const {data:a} = await f.request('game-servers','POST',{name:'Fabric HTTP',software:'fabric',port:25566,acceptEula:true});
+  const route = `game-servers/${a.id}/content`;
+  assert.equal((await f.request(route,'GET',undefined,false)).status,401);
+  const {data:release} = await f.request('game-servers/catalog/fabric/1.21.4');
+  assert.equal((await f.request(`game-servers/${a.id}/install`,'POST',{version:release.version,checksum:release.checksum,build:release.build})).status,200);
+  const data = await f.waitFor('game-servers',s=>!s.pending);
+  assert.equal(data.instances[0].installed.recipe,'fabric-unattended-v1');
+  const raw = Buffer.from('PK\x03\x04\n'+JSON.stringify({id:'httpmod',name:'HTTP mod',version:'1',kind:'fabric',environment:'server',depends:{}}));
+  assert.equal((await f.upload(route+'?name=HTTP.jar',raw,false)).status,401);
+  const upload = await f.upload(route+'?name=HTTP.jar',raw);
+  assert.equal(upload.status,200); assert.equal(upload.data.enabled,false);
+  assert.equal((await f.upload(route+'?name=..%2Fescape.jar',raw)).status,400);
+  assert.equal((await f.request(route,'PUT',{file:upload.data.file,sha256:'0'.repeat(64),action:'enable'})).status,400);
+  assert.equal((await f.request(route,'PUT',{file:upload.data.file,sha256:upload.data.sha256,action:'enable'})).status,200);
+  assert.equal((await f.request(route)).data.items[0].file,'HTTP.jar');
+  assert.equal((await f.request(route,'PUT',{file:'HTTP.jar',sha256:upload.data.sha256,action:'delete'})).status,200);
+  assert.deepEqual((await f.request(route)).data.items,[]);
+});

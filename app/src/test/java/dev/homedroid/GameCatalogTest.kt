@@ -56,7 +56,7 @@ class GameCatalogTest {
         try { client.versions("paper"); fail() } catch (_: IllegalArgumentException) { }
         assertEquals(2, calls)
         try { client.resolve("paper", "../../latest"); fail() } catch (_: IllegalArgumentException) { }
-        try { client.versions("fabric"); fail() } catch (_: IllegalArgumentException) { }
+        try { client.versions("forge"); fail() } catch (_: IllegalArgumentException) { }
         assertEquals(2, calls)
     }
 }
