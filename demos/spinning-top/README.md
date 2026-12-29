@@ -7,7 +7,7 @@ with hard-swap single-word captions and a real physics beat.
 Subject: *why a spinning top stays upright.*
 
 ```
-out/spinning-top-15s.mp4
+spinning-top-15s.mp4
 ```
 
 ---
@@ -108,7 +108,7 @@ without touching the 20-minute render. Re-render a single shot with
 
 Drop `--w/--h` to `720×1280` and `--samples 1` for a quick draft pass.
 
-Delivered: `out/spinning-top-15s.mp4` — 1080×1920, 30 fps, 15.00 s, h264 High
+Delivered: `spinning-top-15s.mp4` — 1080×1920, 30 fps, 15.00 s, h264 High
 yuv420p + AAC 192k, 14.3 MB, faststart.
 
 ## Known simplifications

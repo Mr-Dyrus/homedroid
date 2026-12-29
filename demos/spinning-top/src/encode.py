@@ -8,7 +8,7 @@ FF = imageio_ffmpeg.get_ffmpeg_exe()
 
 frames = os.path.join(os.environ.get('FRAMEDIR', os.path.join(ROOT, 'caps')), 'f%05d.png')
 audio = os.path.join(ROOT, 'out', 'audio.wav')
-out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, 'out', 'spinning-top-15s.mp4')
+out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, 'spinning-top-15s.mp4')
 n = len(glob.glob(os.path.join(os.environ.get('FRAMEDIR', os.path.join(ROOT, 'caps')), 'f*.png')))
 print(f'{n} frames -> {out}')
 
