@@ -1,0 +1,4 @@
+frames/
+caps/
+out/*.wav
+__pycache__/
